@@ -1,36 +1,77 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { CostComparisonBars } from "./components/CostComparisonBars";
+import { AlertsDrawer } from "./components/AlertsDrawer";
+import { ClipboardToast } from "./components/ClipboardToast";
+import { ClusterOverviewRow } from "./components/ClusterOverviewRow";
 import { DashboardSkeleton } from "./components/DashboardSkeleton";
 import { LivePriceTickerBanner } from "./components/LivePriceTickerBanner";
 import { LiveVolatilityPanel } from "./components/LiveVolatilityPanel";
 import { MethodologyModal } from "./components/MethodologyModal";
-import { RankingTable } from "./components/RankingTable";
+import { NavSidebar } from "./components/NavSidebar";
+import { RankingTable, rowKeyOf } from "./components/RankingTable";
 import { SpotHistoryChart } from "./components/SpotHistoryChart";
+import { StrategyBar } from "./components/StrategyBar";
 import type {
   CurrencyCode,
+  LiveVolatilitySnapshot,
+  NavSection,
   OptimizeResponse,
+  RankedConfiguration,
   RegionScope,
   ScraperStatus,
   StorageStats,
+  StrategyPreset,
   ThemeMode,
 } from "./types";
-import { formatCompactMoney, formatISTTime, formatMoney } from "./utils/formatCurrency";
+import { exportRankingCsv } from "./utils/csvExport";
+import { formatISTTime, formatMoney } from "./utils/formatCurrency";
 
-const ALL_PROVIDERS = [
-  { id: "aws", label: "AWS" },
-  { id: "azure", label: "Azure" },
-  { id: "gcp", label: "GCP" },
-];
+const THEME_STORAGE_KEY = "bharatspot-theme";
+const WATCHLIST_STORAGE_KEY = "bharatspot-watchlist";
 
-const WORKLOAD_PRESETS = [
-  { label: "Startup (32 vCPU / 128 GB)", vcpus: 32, ram: 128 },
-  { label: "Production (64 vCPU / 256 GB)", vcpus: 64, ram: 256 },
-  { label: "Scale-Up (128 vCPU / 512 GB)", vcpus: 128, ram: 512 },
-  { label: "Enterprise (256 vCPU / 1 TB)", vcpus: 256, ram: 1024 },
-];
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark" || saved === "system") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return "dark";
+}
+
+function readInitialWatchlist(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.filter((v): v is string => typeof v === "string"));
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return new Set();
+}
+
+const SECTION_TITLES: Record<NavSection, string> = {
+  overview: "Spot Cost Optimizer",
+  details: "Cluster Details",
+  volatility: "Live Volatility Telemetry",
+  ranking: "Available Cluster Mixes",
+  watchlist: "Saved Watchlist",
+};
 
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>("system");
+  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+  const [activeNav, setActiveNav] = useState<NavSection>("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [alertsOpen, setAlertsOpen] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [watchlistKeys, setWatchlistKeys] = useState<Set<string>>(readInitialWatchlist);
+
   const [currency, setCurrency] = useState<CurrencyCode>("INR");
   const [usdToInr, setUsdToInr] = useState<number>(84.5);
   const [regionScope, setRegionScope] = useState<RegionScope>("india");
@@ -44,6 +85,7 @@ export function App() {
   const [includeGst, setIncludeGst] = useState<boolean>(false);
 
   const [data, setData] = useState<OptimizeResponse | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveVolatilitySnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<string>("");
@@ -81,12 +123,58 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    const meta = document.querySelector('meta[name="color-scheme"]');
     if (theme === "system") {
       root.removeAttribute("data-theme");
+      if (meta) meta.setAttribute("content", "light dark");
     } else {
       root.setAttribute("data-theme", theme);
+      if (meta) meta.setAttribute("content", theme);
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === THEME_STORAGE_KEY && (e.newValue === "light" || e.newValue === "dark" || e.newValue === "system")) {
+        setTheme(e.newValue);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setLiveStatus(msg);
+  }, []);
+
+  const copyToClipboard = useCallback(
+    async (text: string, label?: string) => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        showToast(label ? `Copied ${label} to the clipboard` : "Copied to the clipboard");
+      } catch {
+        showToast("Unable to access clipboard in this browser context");
+      }
+    },
+    [showToast]
+  );
 
   const runOptimization = useCallback(
     async (
@@ -102,6 +190,7 @@ export function App() {
         saveArchive?: boolean;
         background?: boolean;
         archiveStatsOverride?: StorageStats | null;
+        minGpuOverride?: number;
       }
     ) => {
       if (provList.length === 0) {
@@ -121,6 +210,7 @@ export function App() {
 
       const paramsSnapshot = latestParamsRef.current;
       const saveArchive = options?.saveArchive ?? true;
+      const effectiveMinGpu = options?.minGpuOverride ?? paramsSnapshot.minGpuVram;
 
       try {
         const resp = await fetch("/api/optimize", {
@@ -136,7 +226,7 @@ export function App() {
             region_scope: scope,
             usd_to_inr: fxRate,
             use_live_feed: useLiveFeed,
-            min_gpu_vram_gb: paramsSnapshot.minGpuVram,
+            min_gpu_vram_gb: effectiveMinGpu,
             include_gst: paramsSnapshot.includeGst,
             discount_pct: paramsSnapshot.discountPct,
             save_archive: saveArchive,
@@ -279,7 +369,7 @@ export function App() {
           archiveStatsOverride: nextStatus.last_archive_stats,
         }
       );
-      setLiveStatus(`Scraped ${nextStatus.last_parsed_skus} SKUs and updated dashboard prices.`);
+      showToast(`Refreshed ${nextStatus.last_parsed_skus} SKUs from live telemetry`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run scraper");
     } finally {
@@ -314,6 +404,25 @@ export function App() {
     );
   }
 
+  function handleApplyPreset(preset: StrategyPreset) {
+    setVcpus(preset.vcpus);
+    setRamGb(preset.ram);
+    setMaxSlaBreach(preset.maxSlaBreach);
+    setDowntimeLimit(preset.downtimeLimit);
+    setMinGpuVram(preset.minGpuVram);
+    void runOptimization(
+      selectedProviders,
+      preset.vcpus,
+      preset.ram,
+      preset.maxSlaBreach,
+      preset.downtimeLimit,
+      regionScope,
+      usdToInr,
+      true,
+      { minGpuOverride: preset.minGpuVram }
+    );
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     void runOptimization();
@@ -330,15 +439,61 @@ export function App() {
     setMinGpuVram(0);
     setDiscountPct(0);
     setIncludeGst(false);
-    setLiveStatus("Workload parameters reset to default production baseline.");
-    void runOptimization(["aws", "azure", "gcp"], 64, 256, 1.0, 1.5, "india", 84.5, true);
+    setSearchQuery("");
+    showToast("Parameters reset to production baseline");
+    void runOptimization(["aws", "azure", "gcp"], 64, 256, 1.0, 1.5, "india", 84.5, true, {
+      minGpuOverride: 0,
+    });
+  }
+
+  function handleToggleWatchlist(row: RankedConfiguration) {
+    const key = rowKeyOf(row);
+    setWatchlistKeys((prev) => {
+      const next = new Set(prev);
+      const added = !next.has(key);
+      if (added) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      try {
+        window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify([...next]));
+      } catch {
+        // Ignore storage errors
+      }
+      showToast(
+        added
+          ? `Added ${row.Instance_Type} to Watchlist`
+          : `Removed ${row.Instance_Type} from Watchlist`
+      );
+      return next;
+    });
+  }
+
+  function formatConfigSummary(row: RankedConfiguration): string {
+    return `${row.Provider} ${row.Instance_Type} (${row.Region_Label}) | ${row.Spot_Nodes} Spot + ${row.OD_Nodes} OD (${row.Total_Nodes} nodes) | ${formatMoney(row["Optimized_Hourly($)"], currency, usdToInr, 2)}/hr (-${row["Cost_Reduction(%)"].toFixed(1)}%) | SLA Breach ${row["SLA_Breach_Prob(%)"].toFixed(2)}%`;
+  }
+
+  function handleCopyRow(row: RankedConfiguration) {
+    void copyToClipboard(formatConfigSummary(row));
+  }
+
+  function handleExportFromSidebar() {
+    if (!data?.ranked_configurations.length) return;
+    exportRankingCsv(data.ranked_configurations, currency, usdToInr);
+    showToast(`Exported ${data.ranked_configurations.length} cluster mixes to CSV`);
   }
 
   const top = data?.top_recommendation ?? null;
-  const topKey = top ? `${top.Provider}-${top.Region}-${top.Instance_Type}` : null;
-  const spotSharePct = top && top.Total_Nodes > 0 ? (top.Spot_Nodes / top.Total_Nodes) * 100 : 0;
-  const monthlyOptimizedUsd = top ? top["Optimized_Hourly($)"] * 720 : 0;
-  const annualSavingsUsd = top ? top["Monthly_Savings($)"] * 12 : 0;
+  const topKey = top ? rowKeyOf(top) : null;
+  const alertBadgeCount =
+    (liveSnapshot?.summary.elevated_risk_count ?? 0) + (top ? 1 : 0);
+
+  const showStrategy = activeNav === "overview" || activeNav === "ranking";
+  const showDetails = activeNav === "overview" || activeNav === "details";
+  const showVolatility = activeNav === "overview" || activeNav === "volatility";
+  const showTable =
+    activeNav === "overview" || activeNav === "ranking" || activeNav === "watchlist";
 
   return (
     <>
@@ -350,575 +505,293 @@ export function App() {
         {liveStatus}
       </div>
 
-      <LivePriceTickerBanner
-        providers={selectedProviders}
-        regionScope={regionScope}
-        currency={currency}
-        usdToInr={usdToInr}
-        refreshToken={`${scraperStatus?.run_count ?? 0}-${data?.storage_stats?.timestamp ?? ""}`}
-      />
+      <div className="workspace-frame">
+        <NavSidebar
+          activeNav={activeNav}
+          onSelectNav={setActiveNav}
+          vcpus={vcpus}
+          ramGb={ramGb}
+          regionScope={regionScope}
+          watchlistCount={watchlistKeys.size}
+          theme={theme}
+          onChangeTheme={setTheme}
+          onOpenMethodology={() => setMethodologyOpen(true)}
+          onExportCsv={handleExportFromSidebar}
+          onScrapeNow={() => void handleScrapeNow()}
+          scrapingNow={scrapingNow}
+          onRunOptimize={() => void runOptimization()}
+          loading={loading}
+          onCopySummary={() => {
+            if (top) {
+              void copyToClipboard(formatConfigSummary(top));
+            } else {
+              void copyToClipboard(`${vcpus} vCPU / ${ramGb} GB (${regionScope})`);
+            }
+          }}
+          onResetDefaults={handleResetDefaults}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+        />
 
-      <header className="app-header">
-        <div className="header-inner">
-          <div className="brand-lockup">
-            <span className="brand-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 17l5-5 4 4 9-9" />
-                <path d="M16 7h5v5" />
-              </svg>
-            </span>
-            <div>
-              <div className="brand-title-row">
-                <span className="brand-title">BharatSpot FinOps</span>
-                <span className="region-tag">India Cloud Economics</span>
-              </div>
-              <div className="brand-subtitle">
-                Multi-Cloud Spot Intelligence · Mumbai · Hyderabad · Pune · Chennai · Delhi NCR
+        <div className="workspace-main">
+          <LivePriceTickerBanner
+            providers={selectedProviders}
+            regionScope={regionScope}
+            currency={currency}
+            usdToInr={usdToInr}
+            refreshToken={`${scraperStatus?.run_count ?? 0}-${data?.storage_stats?.timestamp ?? ""}`}
+          />
+
+          <header className="topbar">
+            <div className="topbar-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileNavOpen(true)}
+              >
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M3 5h14M3 10h14M3 15h14" />
+                </svg>
+              </button>
+              <div>
+                <h1 id="main-content" tabIndex={-1} className="topbar-title">
+                  {SECTION_TITLES[activeNav]}
+                </h1>
+                <div className="topbar-sub-row">
+                  {scraperStatus && (
+                    <span className={`auto-scrape-pill ${scraperStatus.enabled ? "active" : ""}`}>
+                      <span className="auto-scrape-dot" aria-hidden="true" />
+                      <span>
+                        {scraperStatus.enabled
+                          ? `Live Auto-Scrape (${scraperStatus.interval_sec}s) · #${scraperStatus.run_count}${
+                              countdownSec !== null ? ` · ${countdownSec}s` : ""
+                            }`
+                          : `Auto-Scrape Paused · #${scraperStatus.run_count}`}
+                      </span>
+                    </span>
+                  )}
+                  {data && (
+                    <span className="topbar-sync-meta">
+                      Synced {formatISTTime(data.storage_stats.timestamp) || "IST"}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="header-controls">
-            <div className="segmented-group" role="group" aria-label="Display currency">
-              {(["INR", "USD"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  className="seg-btn"
-                  aria-pressed={currency === code}
-                  onClick={() => setCurrency(code)}
+            <div className="topbar-right">
+              <div className="topbar-search-wrap">
+                <svg
+                  className="topbar-search-icon"
+                  viewBox="0 0 18 18"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  aria-hidden="true"
                 >
-                  {code === "INR" ? "₹ INR" : "$ USD"}
-                </button>
-              ))}
-            </div>
-
-            <div className="segmented-group" role="group" aria-label="Color theme">
-              {(["system", "light", "dark"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className="seg-btn"
-                  aria-pressed={theme === mode}
-                  onClick={() => setTheme(mode)}
-                >
-                  {mode[0].toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              className="secondary-btn compact-btn"
-              onClick={() => setMethodologyOpen(true)}
-            >
-              Methodology
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="app-shell">
-        <aside className="panel sidebar-panel" aria-labelledby="workload-config-heading">
-          <div className="sidebar-header-row">
-            <h2 id="workload-config-heading" className="panel-heading">
-              Workload &amp; SLA
-            </h2>
-            <button type="button" className="link-reset-btn" onClick={handleResetDefaults}>
-              Reset
-            </button>
-          </div>
-
-          <form className="config-form" onSubmit={handleSubmit}>
-            <fieldset className="fieldset-group">
-              <legend>Cloud Providers</legend>
-              <div className="provider-checks">
-                {ALL_PROVIDERS.map((prov) => (
-                  <label
-                    key={prov.id}
-                    htmlFor={`prov-${prov.id}`}
-                    className={`check-label provider-pill ${selectedProviders.includes(prov.id) ? "selected" : ""}`}
-                  >
-                    <input
-                      id={`prov-${prov.id}`}
-                      type="checkbox"
-                      checked={selectedProviders.includes(prov.id)}
-                      onChange={() => toggleProvider(prov.id)}
-                    />
-                    <span>{prov.label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <fieldset className="fieldset-group">
-              <legend>Region Scope</legend>
-              <div className="scope-options">
-                <label htmlFor="scope-india" className="radio-label">
-                  <input
-                    id="scope-india"
-                    type="radio"
-                    name="region-scope"
-                    checked={regionScope === "india"}
-                    onChange={() => setRegionScope("india")}
-                  />
-                  <span>India Data Centres Only (6 regions)</span>
+                  <circle cx="8" cy="8" r="5.5" />
+                  <path d="M12.2 12.2L16 16" strokeLinecap="round" />
+                </svg>
+                <label htmlFor="global-sku-search" className="visually-hidden">
+                  Search instance SKU, cloud provider, or region
                 </label>
-                <label htmlFor="scope-all" className="radio-label">
-                  <input
-                    id="scope-all"
-                    type="radio"
-                    name="region-scope"
-                    checked={regionScope === "all"}
-                    onChange={() => setRegionScope("all")}
-                  />
-                  <span>India + US Benchmarks (9 regions)</span>
-                </label>
+                <input
+                  id="global-sku-search"
+                  type="search"
+                  className="topbar-search-input"
+                  placeholder="Search SKU, provider, or region..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
               </div>
-            </fieldset>
 
-            <div className="field-group">
-              <span className="field-hint">Cluster sizing presets</span>
-              <div className="preset-row">
-                {WORKLOAD_PRESETS.map((preset) => (
+              <div className="segmented-group" role="group" aria-label="Display currency">
+                {(["INR", "USD"] as const).map((code) => (
                   <button
-                    key={preset.label}
+                    key={code}
                     type="button"
-                    className="preset-btn"
-                    onClick={() => {
-                      setVcpus(preset.vcpus);
-                      setRamGb(preset.ram);
-                    }}
+                    className="seg-btn"
+                    aria-pressed={currency === code}
+                    onClick={() => setCurrency(code)}
                   >
-                    {preset.label}
+                    {code === "INR" ? "₹ INR" : "$ USD"}
                   </button>
                 ))}
               </div>
-            </div>
 
-            <div className="field-row-2">
-              <div className="field-group">
-                <label htmlFor="vcpus-input">Target vCPUs</label>
-                <input
-                  id="vcpus-input"
-                  type="number"
-                  min={1}
-                  max={4096}
-                  required
-                  value={vcpus}
-                  onChange={(e) => setVcpus(Math.max(1, Number(e.target.value) || 1))}
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="ram-input">Target RAM (GB)</label>
-                <input
-                  id="ram-input"
-                  type="number"
-                  min={1}
-                  max={32768}
-                  step={1}
-                  required
-                  value={ramGb}
-                  onChange={(e) => setRamGb(Math.max(1, Number(e.target.value) || 1))}
-                />
-              </div>
-            </div>
-
-            <div className="field-group">
-              <div className="field-label-row">
-                <label htmlFor="sla-range">Max SLA Breach Probability</label>
-                <span>{maxSlaBreach.toFixed(1)}%</span>
-              </div>
-              <p id="sla-hint" className="field-hint">
-                Maximum allowed breach rate across 10,000 30-day runs
-              </p>
-              <input
-                id="sla-range"
-                type="range"
-                min={0}
-                max={15}
-                step={0.5}
-                aria-describedby="sla-hint"
-                value={maxSlaBreach}
-                onChange={(e) => setMaxSlaBreach(Number(e.target.value))}
-              />
-            </div>
-
-            <div className="field-row-2">
-              <div className="field-group">
-                <label htmlFor="downtime-input">Downtime Cap (h)</label>
-                <input
-                  id="downtime-input"
-                  type="number"
-                  min={0.1}
-                  max={720}
-                  step={0.1}
-                  required
-                  value={downtimeLimit}
-                  onChange={(e) => setDowntimeLimit(Math.max(0.1, Number(e.target.value) || 0.1))}
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="fx-input">USD → INR Rate</label>
-                <input
-                  id="fx-input"
-                  type="number"
-                  min={50}
-                  max={200}
-                  step={0.25}
-                  required
-                  value={usdToInr}
-                  onChange={(e) => setUsdToInr(Math.max(50, Number(e.target.value) || 84.5))}
-                />
-              </div>
-            </div>
-
-            <div className="field-row-2">
-              <div className="field-group">
-                <label htmlFor="gpu-select">GPU Requirement</label>
-                <select
-                  id="gpu-select"
-                  value={minGpuVram}
-                  onChange={(e) => setMinGpuVram(Number(e.target.value))}
+              {scraperStatus && (
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  aria-pressed={scraperStatus.enabled}
+                  onClick={() => void handleToggleAutoScrape()}
                 >
-                  <option value={0}>Any (CPU / GPU)</option>
-                  <option value={16}>16+ GB VRAM</option>
-                  <option value={24}>24+ GB VRAM</option>
-                </select>
-              </div>
+                  {scraperStatus.enabled ? "Pause Sync" : "Resume Sync"}
+                </button>
+              )}
 
-              <div className="field-group">
-                <label htmlFor="discount-input">EDP / CUD Disc. (%)</label>
-                <input
-                  id="discount-input"
-                  type="number"
-                  min={0}
-                  max={60}
-                  step={1}
-                  value={discountPct}
-                  onChange={(e) =>
-                    setDiscountPct(Math.max(0, Math.min(60, Number(e.target.value) || 0)))
-                  }
-                />
-              </div>
-            </div>
-
-            <label htmlFor="gst-checkbox" className="check-label">
-              <input
-                id="gst-checkbox"
-                type="checkbox"
-                checked={includeGst}
-                onChange={(e) => setIncludeGst(e.target.checked)}
-              />
-              <span>Include 18% India GST (SAC 998315)</span>
-            </label>
-
-            <button type="submit" className="primary-btn" disabled={loading}>
-              {loading ? "Running 10,000 Simulations..." : "Run Spot Optimization"}
-            </button>
-          </form>
-        </aside>
-
-        <main className="main-stack">
-          <div className="page-title-row">
-            <div>
-              <p className="page-eyebrow">FinOps Execution Console</p>
-              <h1 id="main-content" tabIndex={-1}>
-                India Cloud Spot Optimization &amp; SLA Risk
-              </h1>
-            </div>
-          </div>
-
-          {(data || scraperStatus) && (
-            <section className="panel automation-bar" aria-label="Automated price scraper status">
-              <div className="automation-meta">
-                {scraperStatus && (
-                  <span className={`archive-pill auto-scrape-pill ${scraperStatus.enabled ? "active" : ""}`}>
-                    <span className="auto-scrape-dot" aria-hidden="true" />
-                    <span>
-                      {scraperStatus.enabled
-                        ? `Auto-Scrape (${scraperStatus.interval_sec}s) · Run #${scraperStatus.run_count}${
-                            countdownSec !== null ? ` · Next in ${countdownSec}s` : ""
-                          }`
-                        : `Auto-Scrape Paused · Run #${scraperStatus.run_count}`}
-                    </span>
-                  </span>
+              <button
+                type="button"
+                className="bell-btn"
+                aria-label="Open volatility notifications"
+                aria-expanded={alertsOpen}
+                onClick={() => setAlertsOpen(true)}
+              >
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                  <path d="M15 6.8a5 5 0 0 0-10 0c0 5.5-2.3 7-2.3 7h14.6S15 12.3 15 6.8z" />
+                  <path d="M8.5 16.5a1.8 1.8 0 0 0 3 0" />
+                </svg>
+                {alertBadgeCount > 0 && (
+                  <span className="bell-badge">{Math.min(99, alertBadgeCount)}</span>
                 )}
-                {data && (
+              </button>
+            </div>
+          </header>
+
+          <main className="main-stack">
+            {showStrategy && (
+              <StrategyBar
+                selectedProviders={selectedProviders}
+                onToggleProvider={toggleProvider}
+                regionScope={regionScope}
+                onChangeRegionScope={setRegionScope}
+                vcpus={vcpus}
+                onChangeVcpus={setVcpus}
+                ramGb={ramGb}
+                onChangeRamGb={setRamGb}
+                maxSlaBreach={maxSlaBreach}
+                onChangeMaxSlaBreach={setMaxSlaBreach}
+                downtimeLimit={downtimeLimit}
+                onChangeDowntimeLimit={setDowntimeLimit}
+                usdToInr={usdToInr}
+                onChangeUsdToInr={setUsdToInr}
+                minGpuVram={minGpuVram}
+                onChangeMinGpuVram={setMinGpuVram}
+                discountPct={discountPct}
+                onChangeDiscountPct={setDiscountPct}
+                includeGst={includeGst}
+                onChangeIncludeGst={setIncludeGst}
+                onApplyPreset={handleApplyPreset}
+                onResetDefaults={handleResetDefaults}
+                onSubmit={handleSubmit}
+                loading={loading}
+              />
+            )}
+
+            {!data && loading && <DashboardSkeleton />}
+
+            {error && (
+              <div role="alert" className="error-banner">
+                <span aria-hidden="true">!</span>
+                <span>{error}</span>
+              </div>
+            )}
+
+            {data && !top && (
+              <div role="alert" className="error-banner">
+                <span aria-hidden="true">!</span>
+                <span>
+                  No instance configuration satisfied the {maxSlaBreach}% SLA breach constraint. Try
+                  increasing Max SLA Breach Probability or Downtime Cap.
+                </span>
+              </div>
+            )}
+
+            {top && data && (
+              <>
+                {showDetails && (
                   <>
-                    <span className="archive-pill">
-                      Last Sync: {formatISTTime(data.storage_stats.timestamp) || "IST"}
-                    </span>
-                    <span className="archive-pill">
-                      Archive: {data.storage_stats.parquet_bytes}B Parquet (
-                      {data.metrics.storage_compression_ratio}x)
-                    </span>
+                    <ClusterOverviewRow
+                      data={data}
+                      top={top}
+                      currency={currency}
+                      usdToInr={usdToInr}
+                      liveSnapshot={liveSnapshot}
+                      isStarred={watchlistKeys.has(topKey ?? "")}
+                      onToggleStar={handleToggleWatchlist}
+                      onCopyConfig={handleCopyRow}
+                    />
+
+                    <SpotHistoryChart
+                      resources={data.resources}
+                      rankedConfigs={data.ranked_configurations}
+                      currency={currency}
+                      usdToInr={usdToInr}
+                    />
                   </>
                 )}
-              </div>
-              {scraperStatus && (
-                <div className="automation-actions">
-                  <button
-                    type="button"
-                    className="secondary-btn compact-btn"
-                    disabled={scrapingNow}
-                    onClick={() => void handleScrapeNow()}
-                  >
-                    {scrapingNow ? "Scraping..." : "Scrape Now"}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-btn compact-btn"
-                    aria-pressed={scraperStatus.enabled}
-                    onClick={() => void handleToggleAutoScrape()}
-                  >
-                    {scraperStatus.enabled ? "Pause Auto" : "Resume Auto"}
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
 
-          {!data && loading && <DashboardSkeleton />}
-
-          {error && (
-            <div role="alert" className="error-banner">
-              <span aria-hidden="true">!</span>
-              <span>{error}</span>
-            </div>
-          )}
-
-          {data && !top && (
-            <div role="alert" className="error-banner">
-              <span aria-hidden="true">!</span>
-              <span>
-                No instance configuration satisfied the {maxSlaBreach}% SLA breach constraint. Try
-                increasing Max SLA Breach Probability or Downtime Cap.
-              </span>
-            </div>
-          )}
-
-          {top && data && (
-            <>
-              <section className="panel hero-card" aria-labelledby="optimal-mix-heading">
-                <div className="hero-grid">
-                  <div>
-                    <div className="hero-kicker-row">
-                      <span className={`badge-provider provider-${top.Provider.toLowerCase()}`}>
-                        {top.Provider}
-                      </span>
-                      <p className="hero-kicker">Optimal SLA-Compliant Cluster Mix</p>
-                    </div>
-                    <h2 id="optimal-mix-heading" className="hero-title">
-                      {top.Instance_Type} · {top.Region_Label}
-                    </h2>
-                    <div className="spec-chips">
-                      <span className="spec-chip">{top.vCPU_Per_Node} vCPU / node</span>
-                      <span className="spec-chip">{top.RAM_Per_Node_GB} GB RAM / node</span>
-                      {top.GPU_VRAM_GB > 0 && (
-                        <span className="spec-chip">{top.GPU_VRAM_GB} GB VRAM</span>
-                      )}
-                      <span className="spec-chip">
-                        Spot {formatMoney(top["Spot_Price($)"], currency, usdToInr, 2)}/hr
-                      </span>
-                      <span className="spec-chip">
-                        On-Demand {formatMoney(top["OD_Price($)"], currency, usdToInr, 2)}/hr
-                      </span>
-                      {data.workload.include_gst && <span className="spec-chip">+18% GST</span>}
-                      {(data.workload.discount_pct ?? 0) > 0 && (
-                        <span className="spec-chip">-{data.workload.discount_pct}% EDP/CUD</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="hero-financials">
-                    <span className="hero-fin-label">Blended Cluster Spend</span>
-                    <div className="hero-price">
-                      {formatMoney(top["Optimized_Hourly($)"], currency, usdToInr, 2)}
-                      <span className="hero-price-unit">/hr</span>
-                    </div>
-                    <div className="hero-subprice">
-                      30-day spend {formatCompactMoney(monthlyOptimizedUsd, currency, usdToInr)} vs{" "}
-                      {formatCompactMoney(top["Pure_OD_Hourly($)"] * 720, currency, usdToInr)} pure
-                      On-Demand
-                    </div>
-                    <div className="savings-summary-row">
-                      <span className="savings-pill">
-                        Saves {formatCompactMoney(top["Monthly_Savings($)"], currency, usdToInr)}/mo
-                      </span>
-                      <span>·</span>
-                      <span>
-                        {formatCompactMoney(annualSavingsUsd, currency, usdToInr)}/yr projected
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="topology-bar-wrap">
-                  <div className="topology-labels">
-                    <span>
-                      Cluster Topology: {top.Spot_Nodes} Spot + {top.OD_Nodes} On-Demand (
-                      {top.Total_Nodes} total nodes)
-                    </span>
-                    <span className="topology-legend">
-                      <span className="legend-chip">
-                        <span className="legend-swatch swatch-spot" aria-hidden="true" />
-                        Spot ({spotSharePct.toFixed(0)}%)
-                      </span>
-                      <span className="legend-chip">
-                        <span className="legend-swatch swatch-od" aria-hidden="true" />
-                        On-Demand ({(100 - spotSharePct).toFixed(0)}%)
-                      </span>
-                    </span>
-                  </div>
-                  <div
-                    className="topology-track"
-                    role="img"
-                    aria-label={`${top.Spot_Nodes} Spot nodes and ${top.OD_Nodes} On-Demand nodes`}
-                  >
-                    <div className="topology-spot" style={{ width: `${spotSharePct}%` }} />
-                    <div className="topology-od" style={{ width: `${100 - spotSharePct}%` }} />
-                  </div>
-                </div>
-              </section>
-
-              <section aria-labelledby="core-metrics-heading">
-                <h2 id="core-metrics-heading" className="visually-hidden">
-                  6 Core Evaluation Metrics
-                </h2>
-                <div className="kpi-grid">
-                  <article className="panel kpi-card kpi-accent-success">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">Total Cost Reduction</span>
-                      <span className="kpi-badge">40–70% Target</span>
-                    </div>
-                    <span className="kpi-value">
-                      {data.metrics.total_cost_reduction_pct.toFixed(2)}%
-                    </span>
-                    <span className="kpi-sub">Blended savings vs 100% On-Demand</span>
-                  </article>
-
-                  <article className="panel kpi-card kpi-accent-brand">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">Normalized Compute Cost</span>
-                      <span className="kpi-badge">{currency}/unit</span>
-                    </div>
-                    <span className="kpi-value">
-                      {formatMoney(
-                        data.metrics.normalized_compute_cost,
-                        currency,
+                {showVolatility && (
+                  <LiveVolatilityPanel
+                    providers={selectedProviders}
+                    regionScope={regionScope}
+                    currency={currency}
+                    usdToInr={usdToInr}
+                    searchQuery={searchQuery}
+                    onSyncOptimizer={() =>
+                      void runOptimization(
+                        selectedProviders,
+                        vcpus,
+                        ramGb,
+                        maxSlaBreach,
+                        downtimeLimit,
+                        regionScope,
                         usdToInr,
-                        currency === "INR" ? 3 : 5
-                      )}
-                    </span>
-                    <span className="kpi-sub">Per (vCPU + 0.25·RAM) capacity unit/hr</span>
-                  </article>
+                        true
+                      )
+                    }
+                    onAnnounce={setLiveStatus}
+                    onSnapshotUpdate={setLiveSnapshot}
+                  />
+                )}
 
-                  <article className="panel kpi-card">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">Spot Interruption Vol.</span>
-                      <span className="kpi-badge">48h StdDev</span>
-                    </div>
-                    <span className="kpi-value">{data.metrics.spot_volatility.toFixed(5)}</span>
-                    <span className="kpi-sub">Hourly Spot price delta volatility (σ)</span>
-                  </article>
+                {showTable && (
+                  <RankingTable
+                    rows={data.ranked_configurations}
+                    topInstanceKey={topKey}
+                    currency={currency}
+                    usdToInr={usdToInr}
+                    searchQuery={searchQuery}
+                    watchlistKeys={watchlistKeys}
+                    watchlistOnly={activeNav === "watchlist"}
+                    onToggleWatchlist={handleToggleWatchlist}
+                    onCopyRow={handleCopyRow}
+                    onAnnounce={setLiveStatus}
+                  />
+                )}
+              </>
+            )}
+          </main>
 
-                  <article className="panel kpi-card kpi-accent-success">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">SLA Breach Probability</span>
-                      <span className="kpi-badge">10,000 Runs</span>
-                    </div>
-                    <span className="kpi-value">
-                      {data.metrics.sla_breach_prob_pct.toFixed(2)}%
-                    </span>
-                    <span className="kpi-sub">Cap: ≤ {maxSlaBreach.toFixed(1)}% / 30d window</span>
-                  </article>
-
-                  <article className="panel kpi-card">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">Schema Normalization</span>
-                      <span className="kpi-badge">Regex ETL</span>
-                    </div>
-                    <span className="kpi-value">
-                      {data.metrics.schema_normalization_rate_pct.toFixed(1)}%
-                    </span>
-                    <span className="kpi-sub">
-                      {data.metrics.parsed_skus}/{data.metrics.total_raw_skus} SKUs parsed cleanly
-                    </span>
-                  </article>
-
-                  <article className="panel kpi-card">
-                    <div className="kpi-top-row">
-                      <span className="kpi-label">Archive Compression</span>
-                      <span className="kpi-badge">Snappy Parquet</span>
-                    </div>
-                    <span className="kpi-value">
-                      {data.metrics.storage_compression_ratio.toFixed(2)}x
-                    </span>
-                    <span className="kpi-sub">
-                      JSON {data.storage_stats.json_bytes}B → Parquet{" "}
-                      {data.storage_stats.parquet_bytes}B
-                    </span>
-                  </article>
-                </div>
-              </section>
-
-              <div className="charts-grid">
-                <CostComparisonBars
-                  configs={data.ranked_configurations}
-                  currency={currency}
-                  usdToInr={usdToInr}
-                />
-                <SpotHistoryChart
-                  resources={data.resources}
-                  currency={currency}
-                  usdToInr={usdToInr}
-                />
-              </div>
-
-              <LiveVolatilityPanel
-                providers={selectedProviders}
-                regionScope={regionScope}
-                currency={currency}
-                usdToInr={usdToInr}
-                onSyncOptimizer={() =>
-                  void runOptimization(
-                    selectedProviders,
-                    vcpus,
-                    ramGb,
-                    maxSlaBreach,
-                    downtimeLimit,
-                    regionScope,
-                    usdToInr,
-                    true
-                  )
-                }
-                onAnnounce={setLiveStatus}
-              />
-
-              <RankingTable
-                rows={data.ranked_configurations}
-                topInstanceKey={topKey}
-                currency={currency}
-                usdToInr={usdToInr}
-                onAnnounce={setLiveStatus}
-              />
-            </>
-          )}
-        </main>
+          <footer className="app-footer">
+            <span>
+              BharatSpot FinOps · Multi-Cloud Spot &amp; SLA Optimizer (AWS, Azure, GCP)
+            </span>
+            <span>
+              FX: 1 USD = ₹{usdToInr.toFixed(2)} · 720h Monthly Horizon · IST Timestamps
+            </span>
+          </footer>
+        </div>
       </div>
 
-      <footer className="app-footer">
-        <span>
-          BharatSpot FinOps · India Cloud Pricing &amp; Spot SLA Optimizer (AWS, Azure, GCP)
-        </span>
-        <span>
-          FX Reference: 1 USD = ₹{usdToInr.toFixed(2)} · Billing Horizon: 720h (30 days) · All
-          timestamps in IST
-        </span>
-      </footer>
+      <AlertsDrawer
+        open={alertsOpen}
+        onClose={() => setAlertsOpen(false)}
+        snapshot={liveSnapshot}
+        rankedConfigs={data?.ranked_configurations ?? []}
+        currency={currency}
+        usdToInr={usdToInr}
+        onCopyText={(text, label) => void copyToClipboard(text, label)}
+        onInspectRanking={() => setActiveNav("ranking")}
+      />
+
+      <ClipboardToast
+        message={toastMessage}
+        onDismiss={() => setToastMessage(null)}
+      />
 
       <MethodologyModal open={methodologyOpen} onClose={() => setMethodologyOpen(false)} />
     </>

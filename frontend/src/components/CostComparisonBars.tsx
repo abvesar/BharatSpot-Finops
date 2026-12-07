@@ -5,12 +5,14 @@ interface CostComparisonBarsProps {
   configs: RankedConfiguration[];
   currency: CurrencyCode;
   usdToInr: number;
+  embedded?: boolean;
 }
 
 export function CostComparisonBars({
   configs,
   currency,
   usdToInr,
+  embedded = false,
 }: CostComparisonBarsProps) {
   const topConfigs = configs.slice(0, 6);
   if (topConfigs.length === 0) return null;
@@ -18,11 +20,18 @@ export function CostComparisonBars({
   const maxCost = Math.max(...topConfigs.map((c) => c["Pure_OD_Hourly($)"]), 1);
 
   return (
-    <section className="panel" aria-labelledby="cost-chart-heading">
-      <div className="chart-header">
-        <h2 id="cost-chart-heading">Hourly Spend: Pure On-Demand vs. Optimized Mix</h2>
-        <span className="kpi-badge">{currency} / hr</span>
-      </div>
+    <section className={embedded ? "embedded-chart" : "panel"} aria-labelledby="cost-chart-heading">
+      {!embedded && (
+        <div className="chart-header">
+          <h2 id="cost-chart-heading">Hourly Spend: Pure On-Demand vs. Optimized Mix</h2>
+          <span className="kpi-badge">{currency} / hr</span>
+        </div>
+      )}
+      {embedded && (
+        <h3 id="cost-chart-heading" className="visually-hidden">
+          Hourly Spend: Pure On-Demand vs. Optimized Mix
+        </h3>
+      )}
       <figure className="chart-figure">
         <div className="cost-bar-list">
           {topConfigs.map((item) => {

@@ -3,7 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
+    <script>
+      try {
+        var savedTheme = localStorage.getItem("bharatspot-theme");
+        if (savedTheme === "light" || savedTheme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = savedTheme;
+          document.documentElement.setAttribute("data-theme", savedTheme);
+        } else if (savedTheme === "system") {
+          document.querySelector('meta[name="color-scheme"]').content = "light dark";
+          document.documentElement.removeAttribute("data-theme");
+        } else {
+          document.querySelector('meta[name="color-scheme"]').content = "dark";
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (e) {}
+    </script>
     <meta
       name="description"
       content="India-first multi-cloud spot instance pricing normalizer, live volatility telemetry stream, and 10,000-run Monte Carlo SLA optimizer for AWS, Azure, and GCP."

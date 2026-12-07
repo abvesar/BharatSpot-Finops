@@ -60,6 +60,17 @@ def test_archive_manager_creates_json_and_parquet(tmp_path):
     assert stats["compression_ratio"] > 0
 
 
+def test_archive_manager_recovers_from_corrupted_parquet(tmp_path):
+    scraper = AWSScraper()
+    resources, _ = scraper.get_normalized_resources("ap-south-1")
+    mgr = PricingArchiveManager(archive_dir=str(tmp_path))
+    mgr.parquet_path.write_bytes(b"corrupted-parquet-bytes")
+
+    stats = mgr.save_snapshot(resources)
+    assert stats["total_archived_rows"] == len(resources)
+    assert stats["parquet_bytes"] > 0
+
+
 def test_pipeline_india_and_global_api_endpoints(tmp_path):
     res_india = run_optimization_pipeline(
         providers=["aws", "azure", "gcp"],

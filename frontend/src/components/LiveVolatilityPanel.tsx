@@ -7,8 +7,10 @@ interface LiveVolatilityPanelProps {
   regionScope: RegionScope;
   currency: CurrencyCode;
   usdToInr: number;
+  searchQuery?: string;
   onSyncOptimizer: () => void;
   onAnnounce: (msg: string) => void;
+  onSnapshotUpdate?: (snapshot: LiveVolatilitySnapshot) => void;
 }
 
 function formatTimeOnlyIST(isoString?: string): string {
@@ -66,8 +68,10 @@ export function LiveVolatilityPanel({
   regionScope,
   currency,
   usdToInr,
+  searchQuery = "",
   onSyncOptimizer,
   onAnnounce,
+  onSnapshotUpdate,
 }: LiveVolatilityPanelProps) {
   const [snapshot, setSnapshot] = useState<LiveVolatilitySnapshot | null>(null);
   const [isLive, setIsLive] = useState<boolean>(true);
@@ -89,7 +93,10 @@ export function LiveVolatilityPanel({
         );
         if (!resp.ok) return;
         const json: LiveVolatilitySnapshot = await resp.json();
-        if (active) setSnapshot(json);
+        if (active) {
+          setSnapshot(json);
+          onSnapshotUpdate?.(json);
+        }
       } catch {
         // Ignore transient fetch errors; stream handles reconnects
       }
@@ -113,6 +120,7 @@ export function LiveVolatilityPanel({
       try {
         const parsed: LiveVolatilitySnapshot = JSON.parse(event.data);
         setSnapshot(parsed);
+        onSnapshotUpdate?.(parsed);
         setConnectionState("streaming");
       } catch {
         // Ignore malformed SSE frame
@@ -135,7 +143,17 @@ export function LiveVolatilityPanel({
     onAnnounce(next ? "Live spot volatility stream resumed." : "Live spot volatility stream paused.");
   }
 
-  const visibleItems = snapshot?.items.slice(0, 8) ?? [];
+  const q = searchQuery.trim().toLowerCase();
+  const filteredItems = (snapshot?.items ?? []).filter((item) => {
+    if (!q) return true;
+    return (
+      item.instance_type.toLowerCase().includes(q) ||
+      item.provider.toLowerCase().includes(q) ||
+      item.region_label.toLowerCase().includes(q) ||
+      item.region.toLowerCase().includes(q)
+    );
+  });
+  const visibleItems = filteredItems.slice(0, 8);
 
   return (
     <section className="panel live-panel" aria-labelledby="live-vol-heading">

@@ -1,6 +1,20 @@
 export type CurrencyCode = "INR" | "USD";
 export type RegionScope = "india" | "all";
 export type ThemeMode = "system" | "light" | "dark";
+export type NavSection = "overview" | "details" | "volatility" | "ranking" | "watchlist";
+
+export interface StrategyPreset {
+  id: string;
+  title: string;
+  description: string;
+  vcpus: number;
+  ram: number;
+  maxSlaBreach: number;
+  downtimeLimit: number;
+  minGpuVram: number;
+  accent: string;
+  icon: "startup" | "production" | "scale" | "enterprise" | "gpu" | "batch";
+}
 
 export interface WorkloadConfig {
   providers: string[];

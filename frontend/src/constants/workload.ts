@@ -1,4 +1,4 @@
-import type { WorkloadConfig } from "../types";
+import type { StrategyPreset, WorkloadConfig } from "../types";
 
 export const ALL_PROVIDERS = [
   { id: "aws", label: "AWS" },
@@ -12,6 +12,81 @@ export const WORKLOAD_PRESETS = [
   { label: "Scale-Up (128 vCPU / 512 GB)", vcpus: 128, ram: 512 },
   { label: "Enterprise (256 vCPU / 1 TB)", vcpus: 256, ram: 1024 },
 ] as const;
+
+export const STRATEGY_PRESETS: StrategyPreset[] = [
+  {
+    id: "startup",
+    title: "Startup Burst",
+    description: "32 vCPU · 128 GB dev/staging cluster with 2.0% SLA",
+    vcpus: 32,
+    ram: 128,
+    maxSlaBreach: 2.0,
+    downtimeLimit: 2.0,
+    minGpuVram: 0,
+    accent: "#38bdf8",
+    icon: "startup",
+  },
+  {
+    id: "production",
+    title: "Production Core",
+    description: "64 vCPU · 256 GB balanced Spot + OD under 1.0% SLA",
+    vcpus: 64,
+    ram: 256,
+    maxSlaBreach: 1.0,
+    downtimeLimit: 1.5,
+    minGpuVram: 0,
+    accent: "#818cf8",
+    icon: "production",
+  },
+  {
+    id: "scale",
+    title: "Scale-Up Compute",
+    description: "128 vCPU · 512 GB high-throughput distributed pool",
+    vcpus: 128,
+    ram: 512,
+    maxSlaBreach: 1.5,
+    downtimeLimit: 2.0,
+    minGpuVram: 0,
+    accent: "#22c55e",
+    icon: "scale",
+  },
+  {
+    id: "enterprise",
+    title: "Enterprise HA",
+    description: "256 vCPU · 1 TB strict 0.5% breach guardrail",
+    vcpus: 256,
+    ram: 1024,
+    maxSlaBreach: 0.5,
+    downtimeLimit: 0.8,
+    minGpuVram: 0,
+    accent: "#f43f5e",
+    icon: "enterprise",
+  },
+  {
+    id: "gpu",
+    title: "GPU Inference",
+    description: "64 vCPU · 256 GB with 16+ GB VRAM accelerator filter",
+    vcpus: 64,
+    ram: 256,
+    maxSlaBreach: 1.5,
+    downtimeLimit: 2.0,
+    minGpuVram: 16,
+    accent: "#f59e0b",
+    icon: "gpu",
+  },
+  {
+    id: "batch",
+    title: "Cost-First Batch",
+    description: "128 vCPU · 512 GB aggressive Spot up to 5.0% SLA",
+    vcpus: 128,
+    ram: 512,
+    maxSlaBreach: 5.0,
+    downtimeLimit: 4.0,
+    minGpuVram: 0,
+    accent: "#ec4899",
+    icon: "batch",
+  },
+];
 
 export const DEFAULT_WORKLOAD_CONFIG: WorkloadConfig = {
   providers: ["aws", "azure", "gcp"],
