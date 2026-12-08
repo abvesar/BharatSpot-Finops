@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { buildVolatilityStreamUrl, fetchLiveVolatility } from "../api";
 import type { CurrencyCode, LiveVolatilitySnapshot, RegionScope } from "../types";
 import { formatMoney } from "../utils/formatCurrency";
 
@@ -88,11 +89,8 @@ export function LiveVolatilityPanel({
 
     async function fetchInitial() {
       try {
-        const resp = await fetch(
-          `/api/volatility/live?providers=${encodeURIComponent(providersParam)}&region_scope=${regionScope}&advance=false`
-        );
-        if (!resp.ok) return;
-        const json: LiveVolatilitySnapshot = await resp.json();
+        const json = await fetchLiveVolatility(providersParam, regionScope, false);
+        if (!json) return;
         if (active) {
           setSnapshot(json);
           onSnapshotUpdate?.(json);
@@ -112,7 +110,12 @@ export function LiveVolatilityPanel({
     }
 
     setConnectionState("streaming");
-    const streamUrl = `/api/volatility/stream?providers=${encodeURIComponent(providersParam)}&region_scope=${regionScope}&interval_sec=${intervalSec}&shock=${shockMultiplier}`;
+    const streamUrl = buildVolatilityStreamUrl(
+      providersParam,
+      regionScope,
+      intervalSec,
+      shockMultiplier
+    );
     const eventSource = new EventSource(streamUrl);
 
     eventSource.onmessage = (event) => {

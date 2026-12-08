@@ -1,4 +1,10 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  fetchScraperStatus,
+  optimizeWorkload,
+  runScraperNow,
+  updateScraperConfig,
+} from "./api";
 import { AlertsDrawer } from "./components/AlertsDrawer";
 import { ClipboardToast } from "./components/ClipboardToast";
 import { ClusterOverviewRow } from "./components/ClusterOverviewRow";
@@ -213,32 +219,21 @@ export function App() {
       const effectiveMinGpu = options?.minGpuOverride ?? paramsSnapshot.minGpuVram;
 
       try {
-        const resp = await fetch("/api/optimize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            providers: provList,
-            vcpus: targetVcpus,
-            ram_gb: targetRam,
-            max_sla_breach_pct: slaPct,
-            downtime_limit_hours: downtimeHrs,
-            n_simulations: 10000,
-            region_scope: scope,
-            usd_to_inr: fxRate,
-            use_live_feed: useLiveFeed,
-            min_gpu_vram_gb: effectiveMinGpu,
-            include_gst: paramsSnapshot.includeGst,
-            discount_pct: paramsSnapshot.discountPct,
-            save_archive: saveArchive,
-          }),
+        const json = await optimizeWorkload({
+          providers: provList,
+          vcpus: targetVcpus,
+          ram_gb: targetRam,
+          max_sla_breach_pct: slaPct,
+          downtime_limit_hours: downtimeHrs,
+          n_simulations: 10000,
+          region_scope: scope,
+          usd_to_inr: fxRate,
+          use_live_feed: useLiveFeed,
+          min_gpu_vram_gb: effectiveMinGpu,
+          include_gst: paramsSnapshot.includeGst,
+          discount_pct: paramsSnapshot.discountPct,
+          save_archive: saveArchive,
         });
-
-        if (!resp.ok) {
-          const errBody = await resp.json().catch(() => ({}));
-          throw new Error(errBody.detail || `Optimization failed (HTTP ${resp.status})`);
-        }
-
-        const json: OptimizeResponse = await resp.json();
         if (options?.archiveStatsOverride) {
           json.storage_stats = options.archiveStatsOverride;
           json.metrics.storage_compression_ratio = options.archiveStatsOverride.compression_ratio;
@@ -271,9 +266,8 @@ export function App() {
   const pollScraperStatus = useCallback(
     async (refreshOnAdvance = true) => {
       try {
-        const resp = await fetch("/api/scraper/status");
-        if (!resp.ok) return;
-        const status: ScraperStatus = await resp.json();
+        const status = await fetchScraperStatus();
+        if (!status) return;
         setScraperStatus(status);
 
         if (lastSeenRunRef.current === null) {
@@ -347,11 +341,7 @@ export function App() {
   async function handleScrapeNow() {
     setScrapingNow(true);
     try {
-      const resp = await fetch("/api/scraper/run", { method: "POST" });
-      if (!resp.ok) {
-        throw new Error(`Scrape failed (HTTP ${resp.status})`);
-      }
-      const nextStatus: ScraperStatus = await resp.json();
+      const nextStatus = await runScraperNow();
       setScraperStatus(nextStatus);
       lastSeenRunRef.current = nextStatus.run_count;
       await runOptimization(
@@ -380,13 +370,8 @@ export function App() {
   async function handleToggleAutoScrape() {
     if (!scraperStatus) return;
     try {
-      const resp = await fetch("/api/scraper/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !scraperStatus.enabled }),
-      });
-      if (!resp.ok) return;
-      const nextStatus: ScraperStatus = await resp.json();
+      const nextStatus = await updateScraperConfig({ enabled: !scraperStatus.enabled });
+      if (!nextStatus) return;
       setScraperStatus(nextStatus);
       setLiveStatus(
         nextStatus.enabled
@@ -494,6 +479,57 @@ export function App() {
   const showVolatility = activeNav === "overview" || activeNav === "volatility";
   const showTable =
     activeNav === "overview" || activeNav === "ranking" || activeNav === "watchlist";
+
+  const strategyPanel = (
+    <StrategyBar
+      selectedProviders={selectedProviders}
+      onToggleProvider={toggleProvider}
+      regionScope={regionScope}
+      onChangeRegionScope={setRegionScope}
+      vcpus={vcpus}
+      onChangeVcpus={setVcpus}
+      ramGb={ramGb}
+      onChangeRamGb={setRamGb}
+      maxSlaBreach={maxSlaBreach}
+      onChangeMaxSlaBreach={setMaxSlaBreach}
+      downtimeLimit={downtimeLimit}
+      onChangeDowntimeLimit={setDowntimeLimit}
+      usdToInr={usdToInr}
+      onChangeUsdToInr={setUsdToInr}
+      minGpuVram={minGpuVram}
+      onChangeMinGpuVram={setMinGpuVram}
+      discountPct={discountPct}
+      onChangeDiscountPct={setDiscountPct}
+      includeGst={includeGst}
+      onChangeIncludeGst={setIncludeGst}
+      onApplyPreset={handleApplyPreset}
+      onResetDefaults={handleResetDefaults}
+      onSubmit={handleSubmit}
+      loading={loading}
+    />
+  );
+
+  const overviewRow = top && data ? (
+    <ClusterOverviewRow
+      data={data}
+      top={top}
+      currency={currency}
+      usdToInr={usdToInr}
+      liveSnapshot={liveSnapshot}
+      isStarred={watchlistKeys.has(topKey ?? "")}
+      onToggleStar={handleToggleWatchlist}
+      onCopyConfig={handleCopyRow}
+    />
+  ) : null;
+
+  const historyChart = top && data ? (
+    <SpotHistoryChart
+      resources={data.resources}
+      rankedConfigs={data.ranked_configurations}
+      currency={currency}
+      usdToInr={usdToInr}
+    />
+  ) : null;
 
   return (
     <>
@@ -652,35 +688,6 @@ export function App() {
           </header>
 
           <main className="main-stack">
-            {showStrategy && (
-              <StrategyBar
-                selectedProviders={selectedProviders}
-                onToggleProvider={toggleProvider}
-                regionScope={regionScope}
-                onChangeRegionScope={setRegionScope}
-                vcpus={vcpus}
-                onChangeVcpus={setVcpus}
-                ramGb={ramGb}
-                onChangeRamGb={setRamGb}
-                maxSlaBreach={maxSlaBreach}
-                onChangeMaxSlaBreach={setMaxSlaBreach}
-                downtimeLimit={downtimeLimit}
-                onChangeDowntimeLimit={setDowntimeLimit}
-                usdToInr={usdToInr}
-                onChangeUsdToInr={setUsdToInr}
-                minGpuVram={minGpuVram}
-                onChangeMinGpuVram={setMinGpuVram}
-                discountPct={discountPct}
-                onChangeDiscountPct={setDiscountPct}
-                includeGst={includeGst}
-                onChangeIncludeGst={setIncludeGst}
-                onApplyPreset={handleApplyPreset}
-                onResetDefaults={handleResetDefaults}
-                onSubmit={handleSubmit}
-                loading={loading}
-              />
-            )}
-
             {!data && loading && <DashboardSkeleton />}
 
             {error && (
@@ -700,30 +707,28 @@ export function App() {
               </div>
             )}
 
-            {top && data && (
+            {activeNav === "overview" ? (
               <>
+                {overviewRow}
+                <div className="terminal-desk-split">
+                  {strategyPanel}
+                  {historyChart}
+                </div>
+              </>
+            ) : (
+              <>
+                {showStrategy && strategyPanel}
                 {showDetails && (
                   <>
-                    <ClusterOverviewRow
-                      data={data}
-                      top={top}
-                      currency={currency}
-                      usdToInr={usdToInr}
-                      liveSnapshot={liveSnapshot}
-                      isStarred={watchlistKeys.has(topKey ?? "")}
-                      onToggleStar={handleToggleWatchlist}
-                      onCopyConfig={handleCopyRow}
-                    />
-
-                    <SpotHistoryChart
-                      resources={data.resources}
-                      rankedConfigs={data.ranked_configurations}
-                      currency={currency}
-                      usdToInr={usdToInr}
-                    />
+                    {overviewRow}
+                    {historyChart}
                   </>
                 )}
+              </>
+            )}
 
+            {top && data && (
+              <>
                 {showVolatility && (
                   <LiveVolatilityPanel
                     providers={selectedProviders}

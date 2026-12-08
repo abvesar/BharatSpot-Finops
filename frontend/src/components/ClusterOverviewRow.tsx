@@ -52,6 +52,15 @@ function DonutRingCard({
           <circle
             cx="70"
             cy="70"
+            r={radius + 9}
+            fill="none"
+            stroke="var(--border)"
+            strokeWidth="1.5"
+            strokeDasharray="2 5"
+          />
+          <circle
+            cx="70"
+            cy="70"
             r={radius}
             fill="none"
             stroke="var(--border)"
@@ -116,8 +125,8 @@ export function ClusterOverviewRow({
   const odSharePct = Math.max(0, 100 - spotSharePct);
 
   const allocSegments: DonutSegment[] = [
-    { label: `Spot (${top.Spot_Nodes} nodes)`, pct: spotSharePct, color: "#00b8ff" },
-    { label: `On-Demand (${top.OD_Nodes} nodes)`, pct: odSharePct, color: "#a855f7" },
+    { label: `Spot (${top.Spot_Nodes} nodes)`, pct: spotSharePct, color: "#16c784" },
+    { label: `On-Demand (${top.OD_Nodes} nodes)`, pct: odSharePct, color: "#ea3943" },
   ];
 
   // Volatility distribution across live telemetry (or ranked rows fallback)
@@ -138,9 +147,9 @@ export function ClusterOverviewRow({
   const elevPct = (elevCount / totalVol) * 100;
 
   const riskSegments: DonutSegment[] = [
-    { label: "Low Risk", pct: lowPct, color: "#22d3ee" },
-    { label: "Moderate", pct: modPct, color: "#6366f1" },
-    { label: "Elevated", pct: elevPct, color: "#f43f5e" },
+    { label: "Low Risk", pct: lowPct, color: "#16c784" },
+    { label: "Moderate", pct: modPct, color: "#f59e0b" },
+    { label: "Elevated", pct: elevPct, color: "#ea3943" },
   ];
 
   // Provider share among SLA-compliant ranked configurations
@@ -152,7 +161,7 @@ export function ClusterOverviewRow({
   const providerSegments: DonutSegment[] = [
     { label: "AWS", pct: (awsCount / totalConfigs) * 100, color: "#f59e0b" },
     { label: "Azure", pct: (azureCount / totalConfigs) * 100, color: "#38bdf8" },
-    { label: "GCP", pct: (gcpCount / totalConfigs) * 100, color: "#22c55e" },
+    { label: "GCP", pct: (gcpCount / totalConfigs) * 100, color: "#16c784" },
   ];
   const dominantProvider = [...providerSegments].sort((a, b) => b.pct - a.pct)[0];
 

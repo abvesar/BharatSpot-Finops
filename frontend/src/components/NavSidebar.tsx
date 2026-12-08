@@ -108,14 +108,14 @@ export function NavSidebar({
                 <path
                   d="M16 3L27 9.3v13.4L16 29 5 22.7V9.3L16 3z"
                   fill="url(#bspotCube)"
-                  stroke="#38bdf8"
+                  stroke="#16c784"
                   strokeWidth="1.6"
                 />
-                <path d="M16 3v13m0 0l11-6.7M16 16L5 9.3" stroke="#e0f2fe" strokeOpacity="0.65" strokeWidth="1.4" />
+                <path d="M16 3v13m0 0l11-6.7M16 16L5 9.3" stroke="#d1fae5" strokeOpacity="0.65" strokeWidth="1.4" />
                 <defs>
                   <linearGradient id="bspotCube" x1="5" y1="3" x2="27" y2="29" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#0ea5e9" />
-                    <stop offset="1" stopColor="#0284c7" stopOpacity="0.45" />
+                    <stop stopColor="#16c784" />
+                    <stop offset="1" stopColor="#0ea5e9" stopOpacity="0.55" />
                   </linearGradient>
                 </defs>
               </svg>

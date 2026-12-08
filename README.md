@@ -9,20 +9,20 @@ India-first **Multi-Cloud Spot Instance Pricing & SLA Cost Optimizer** built wit
 - **10,000-Run Monte Carlo SLA Engine**: Simulates 30-day (`720h`) spot eviction risk across Spot + On-Demand cluster mixes and ranks configurations via a Pandas multi-index pivot.
 - **Live Spot Price Volatility Telemetry**: Real-time Server-Sent Events (`/api/volatility/stream`) with rolling 48-tick sparklines, risk classification (`Low` / `Moderate` / `Elevated`), and one-click optimizer sync.
 - **Automated Archival**: Writes raw JSON and Snappy-compressed Parquet snapshots (`PricingArchiveManager`).
-- **Overnight Soak & Fuzz Runner**: `backend/tests/soak_overnight.py` with live CLI telemetry and JSON reporting.
 
 ## Project Structure
 
 ```text
 ├── backend/
 │   ├── app/
-│   │   ├── main.py            # FastAPI server, SSE stream & static SPA hosting
-│   │   └── optimizer.py       # Scraper factory, SpecExtractor, Parquet archiver, Monte Carlo & LiveVolatilityFeed
-│   ├── tests/
-│   │   ├── test_optimizer.py  # Pytest unit & API suite
-│   │   └── soak_overnight.py  # Overnight fuzz/soak & live CLI telemetry runner
+│   │   ├── api.py             # API router, request schemas & /api/* endpoints
+│   │   ├── archive_manager.py # Atomic JSON & Snappy-Parquet snapshot archiver
+│   │   ├── main.py            # FastAPI app, lifecycle scheduler, CORS & static SPA hosting
+│   │   ├── monte_carlo.py     # 10,000-run NumPy Monte Carlo simulator & Pandas pivot ranker
+│   │   ├── optimizer.py       # LiveVolatilityFeed, PriceScrapeScheduler & optimization pipeline
+│   │   ├── scraper_factory.py # Multi-cloud scraper interface & CloudScraperFactory
+│   │   └── spec_normalizer.py # ComputeResource model, region metadata & SpecExtractor regex parser
 │   ├── cli.py                 # Standalone CLI entrypoint
-│   ├── pyproject.toml
 │   └── requirements.txt
 ├── frontend/
 │   ├── index.html
@@ -32,8 +32,7 @@ India-first **Multi-Cloud Spot Instance Pricing & SLA Cost Optimizer** built wit
 │   └── src/                   # React + TypeScript FinOps dashboard
 ├── scripts/
 │   ├── start-app.ps1          # One-step setup & web server launcher
-│   ├── run-cli.ps1            # One-step CLI runner
-│   └── run-soak.ps1           # Overnight soak test launcher
+│   └── run-cli.ps1            # One-step CLI runner
 ├── Dockerfile                 # Multi-stage production container
 ├── .dockerignore
 └── .env.example
@@ -50,12 +49,6 @@ Open `http://127.0.0.1:8000`.
 ### CLI Mode
 ```powershell
 .\scripts\run-cli.ps1
-```
-
-### Tests
-```powershell
-cd backend
-.\.venv\Scripts\pytest.exe -v
 ```
 
 ### Docker

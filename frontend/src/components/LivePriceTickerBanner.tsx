@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { CurrencyCode, LiveVolatilityItem, LiveVolatilitySnapshot, RegionScope } from "../types";
+import { fetchLiveVolatility } from "../api";
+import type { CurrencyCode, LiveVolatilityItem, RegionScope } from "../types";
 import { formatMoney } from "../utils/formatCurrency";
 
 interface LivePriceTickerBannerProps {
@@ -27,11 +28,8 @@ export function LivePriceTickerBanner({
 
     async function fetchLivePrices() {
       try {
-        const resp = await fetch(
-          `/api/volatility/live?providers=${encodeURIComponent(providersParam)}&region_scope=${regionScope}&advance=false`
-        );
-        if (!resp.ok) return;
-        const json: LiveVolatilitySnapshot = await resp.json();
+        const json = await fetchLiveVolatility(providersParam, regionScope, false);
+        if (!json) return;
         if (active) {
           setItems(json.items);
         }
