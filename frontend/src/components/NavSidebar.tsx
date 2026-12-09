@@ -23,7 +23,7 @@ interface NavSidebarProps {
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string }> = [
   { id: "overview", label: "Overview" },
-  { id: "details", label: "Cluster Details" },
+  { id: "optimize", label: "Optimize" },
   { id: "volatility", label: "Live Volatility" },
   { id: "ranking", label: "Provider Ranking" },
   { id: "watchlist", label: "Watchlist" },
@@ -40,7 +40,7 @@ function NavIcon({ id }: { id: NavSection }) {
           <rect x="11.5" y="11.5" width="6" height="6" rx="1.5" />
         </svg>
       );
-    case "details":
+    case "optimize":
       return (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
           <circle cx="10" cy="10" r="7" />
@@ -104,20 +104,9 @@ export function NavSidebar({
         <div className="rail-top">
           <div className="rail-brand">
             <span className="rail-logo" aria-hidden="true">
-              <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
-                <path
-                  d="M16 3L27 9.3v13.4L16 29 5 22.7V9.3L16 3z"
-                  fill="url(#bspotCube)"
-                  stroke="#16c784"
-                  strokeWidth="1.6"
-                />
-                <path d="M16 3v13m0 0l11-6.7M16 16L5 9.3" stroke="#d1fae5" strokeOpacity="0.65" strokeWidth="1.4" />
-                <defs>
-                  <linearGradient id="bspotCube" x1="5" y1="3" x2="27" y2="29" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#16c784" />
-                    <stop offset="1" stopColor="#0ea5e9" stopOpacity="0.55" />
-                  </linearGradient>
-                </defs>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <rect x="3" y="3" width="18" height="18" rx="4" />
+                <path d="M7 15l3.5-4 3 2.5L17 9" stroke="var(--brand)" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </span>
             <span className="rail-wordmark">
@@ -173,7 +162,7 @@ export function NavSidebar({
             </div>
           </div>
 
-          <div className="rail-section-label">FinOps Panel</div>
+          <div className="rail-section-label">Workspace</div>
           <nav className="rail-nav">
             {NAV_ITEMS.map((item) => {
               const active = activeNav === item.id;
@@ -199,7 +188,7 @@ export function NavSidebar({
           </nav>
 
           <div className="rail-divider" />
-          <div className="rail-section-label">··· More</div>
+          <div className="rail-section-label">Tools</div>
           <div className="rail-secondary-links">
             <button type="button" className="rail-text-link" onClick={onOpenMethodology}>
               Simulation Methodology

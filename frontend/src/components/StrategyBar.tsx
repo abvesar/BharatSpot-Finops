@@ -29,58 +29,6 @@ interface StrategyBarProps {
   loading: boolean;
 }
 
-function PresetBadgeIcon({ icon, color }: { icon: StrategyPreset["icon"]; color: string }) {
-  return (
-    <span
-      className="strategy-icon-circle"
-      style={{
-        backgroundColor: `color-mix(in oklab, ${color} 18%, var(--surface-alt))`,
-        borderColor: `color-mix(in oklab, ${color} 45%, var(--border))`,
-        color,
-      }}
-      aria-hidden="true"
-    >
-      {icon === "startup" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-        </svg>
-      )}
-      {icon === "production" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="4" width="18" height="6" rx="1.5" />
-          <rect x="3" y="14" width="18" height="6" rx="1.5" />
-          <circle cx="7" cy="7" r="1" fill="currentColor" />
-          <circle cx="7" cy="17" r="1" fill="currentColor" />
-        </svg>
-      )}
-      {icon === "scale" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 17l6-6 4 4 8-8" />
-          <path d="M15 7h6v6" />
-        </svg>
-      )}
-      {icon === "enterprise" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z" />
-          <path d="M9.5 12l2 2 3.5-4" />
-        </svg>
-      )}
-      {icon === "gpu" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="6" y="6" width="12" height="12" rx="2" />
-          <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" />
-        </svg>
-      )}
-      {icon === "batch" && (
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="8" />
-          <path d="M12 8v8M9.5 10.5c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.5-1.1 1.4-2.5 1.5-2.5.6-2.5 1.5 1.1 1.5 2.5 1.5 2.5-.5 2.5-1.5" />
-        </svg>
-      )}
-    </span>
-  );
-}
-
 export function StrategyBar({
   selectedProviders,
   onToggleProvider,
@@ -122,7 +70,7 @@ export function StrategyBar({
     <section className="panel strategy-panel" aria-labelledby="strategy-heading">
       <div className="strategy-header-row">
         <h2 id="strategy-heading" className="strategy-title">
-          Quickly define your cluster strategy
+          Workload Configuration
         </h2>
         <span className="strategy-current-summary">
           {vcpus} vCPU · {ramGb} GB · ≤{maxSlaBreach.toFixed(1)}% SLA ·{" "}
@@ -142,7 +90,6 @@ export function StrategyBar({
               onClick={() => onApplyPreset(preset)}
             >
               <span className="strategy-card-name">{preset.title}</span>
-              <PresetBadgeIcon icon={preset.icon} color={preset.accent} />
               <span className="strategy-card-desc">{preset.description}</span>
             </button>
           );

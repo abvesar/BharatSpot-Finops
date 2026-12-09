@@ -1,7 +1,7 @@
 export type CurrencyCode = "INR" | "USD";
 export type RegionScope = "india" | "all";
 export type ThemeMode = "system" | "light" | "dark";
-export type NavSection = "overview" | "details" | "volatility" | "ranking" | "watchlist";
+export type NavSection = "overview" | "optimize" | "volatility" | "ranking" | "watchlist";
 
 export interface StrategyPreset {
   id: string;

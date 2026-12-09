@@ -52,19 +52,10 @@ function DonutRingCard({
           <circle
             cx="70"
             cy="70"
-            r={radius + 9}
-            fill="none"
-            stroke="var(--border)"
-            strokeWidth="1.5"
-            strokeDasharray="2 5"
-          />
-          <circle
-            cx="70"
-            cy="70"
             r={radius}
             fill="none"
             stroke="var(--border)"
-            strokeWidth="10"
+            strokeWidth="7"
           />
           {segments.map((seg) => {
             const clamped = Math.max(0, Math.min(100, seg.pct));
@@ -81,9 +72,9 @@ function DonutRingCard({
                 r={radius}
                 fill="none"
                 stroke={seg.color}
-                strokeWidth="10"
-                strokeLinecap="round"
-                strokeDasharray={`${Math.max(0, dash - 3)} ${gap + 3}`}
+                strokeWidth="7"
+                strokeLinecap="butt"
+                strokeDasharray={`${Math.max(0, dash - 2)} ${gap + 2}`}
                 strokeDashoffset={-currentOffset}
                 transform="rotate(-90 70 70)"
               />
@@ -125,8 +116,8 @@ export function ClusterOverviewRow({
   const odSharePct = Math.max(0, 100 - spotSharePct);
 
   const allocSegments: DonutSegment[] = [
-    { label: `Spot (${top.Spot_Nodes} nodes)`, pct: spotSharePct, color: "#16c784" },
-    { label: `On-Demand (${top.OD_Nodes} nodes)`, pct: odSharePct, color: "#ea3943" },
+    { label: `Spot (${top.Spot_Nodes} nodes)`, pct: spotSharePct, color: "#10b981" },
+    { label: `On-Demand (${top.OD_Nodes} nodes)`, pct: odSharePct, color: "#64748b" },
   ];
 
   // Volatility distribution across live telemetry (or ranked rows fallback)
@@ -147,9 +138,9 @@ export function ClusterOverviewRow({
   const elevPct = (elevCount / totalVol) * 100;
 
   const riskSegments: DonutSegment[] = [
-    { label: "Low Risk", pct: lowPct, color: "#16c784" },
+    { label: "Low Risk", pct: lowPct, color: "#10b981" },
     { label: "Moderate", pct: modPct, color: "#f59e0b" },
-    { label: "Elevated", pct: elevPct, color: "#ea3943" },
+    { label: "Elevated", pct: elevPct, color: "#ef4444" },
   ];
 
   // Provider share among SLA-compliant ranked configurations
@@ -160,8 +151,8 @@ export function ClusterOverviewRow({
 
   const providerSegments: DonutSegment[] = [
     { label: "AWS", pct: (awsCount / totalConfigs) * 100, color: "#f59e0b" },
-    { label: "Azure", pct: (azureCount / totalConfigs) * 100, color: "#38bdf8" },
-    { label: "GCP", pct: (gcpCount / totalConfigs) * 100, color: "#16c784" },
+    { label: "Azure", pct: (azureCount / totalConfigs) * 100, color: "#3b82f6" },
+    { label: "GCP", pct: (gcpCount / totalConfigs) * 100, color: "#10b981" },
   ];
   const dominantProvider = [...providerSegments].sort((a, b) => b.pct - a.pct)[0];
 

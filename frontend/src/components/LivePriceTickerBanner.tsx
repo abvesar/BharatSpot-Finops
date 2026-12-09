@@ -19,7 +19,7 @@ export function LivePriceTickerBanner({
   refreshToken,
 }: LivePriceTickerBannerProps) {
   const [items, setItems] = useState<LiveVolatilityItem[]>([]);
-  const [isScrolling, setIsScrolling] = useState<boolean>(true);
+  const [isScrolling, setIsScrolling] = useState<boolean>(false);
 
   const providersParam = providers.length > 0 ? providers.join(",") : "aws,azure,gcp";
 
@@ -94,7 +94,7 @@ export function LivePriceTickerBanner({
       <div className="ticker-viewport">
         <div className={`ticker-track ${isScrolling ? "is-scrolling" : "is-paused"}`}>
           {renderTrackItems(false)}
-          {renderTrackItems(true)}
+          {isScrolling && renderTrackItems(true)}
         </div>
       </div>
 
@@ -103,7 +103,7 @@ export function LivePriceTickerBanner({
         className="ticker-toggle-btn"
         onClick={() => setIsScrolling((prev) => !prev)}
       >
-        {isScrolling ? "Pause" : "Play"}
+        {isScrolling ? "Pause" : "Scroll"}
       </button>
     </aside>
   );

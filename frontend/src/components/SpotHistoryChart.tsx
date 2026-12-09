@@ -22,7 +22,7 @@ interface CandlePoint {
   isUp: boolean;
 }
 
-const SERIES_COLORS = ["#16c784", "#38bdf8", "#f59e0b", "#a855f7"];
+const SERIES_COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#64748b"];
 
 export function SpotHistoryChart({
   resources,
@@ -192,6 +192,41 @@ export function SpotHistoryChart({
         />
       ) : (
         <figure className="chart-figure">
+          {inspectedCandle && (
+            <div className="chart-ohlc-strip" aria-live="polite">
+              <span className="chart-ohlc-sku">
+                <strong>{primary.instance_type}</strong>
+                <span className="field-hint">
+                  {inspectedCandle.hoursAgo === 0 ? "Latest" : `-${inspectedCandle.hoursAgo}h`}
+                </span>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">O</span>{" "}
+                <strong className="sku-mono">{formatMoney(inspectedCandle.open, currency, usdToInr, 2)}</strong>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">H</span>{" "}
+                <strong className="sku-mono">{formatMoney(inspectedCandle.high, currency, usdToInr, 2)}</strong>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">L</span>{" "}
+                <strong className="sku-mono">{formatMoney(inspectedCandle.low, currency, usdToInr, 2)}</strong>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">C</span>{" "}
+                <strong className="sku-mono">{formatMoney(inspectedCandle.close, currency, usdToInr, 2)}</strong>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">EMA-5</span>{" "}
+                <strong className="sku-mono">{formatMoney(inspectedCandle.ma, currency, usdToInr, 2)}</strong>
+              </span>
+              <span className="chart-ohlc-item">
+                <span className="field-hint">σ</span>{" "}
+                <strong className="sku-mono">{primary.spot_volatility.toFixed(4)}</strong>
+              </span>
+            </div>
+          )}
+
           <div className="area-chart-stage">
             <svg
               className="sparkline-svg"
@@ -209,8 +244,8 @@ export function SpotHistoryChart({
             >
               <defs>
                 <linearGradient id={areaGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.14" />
-                  <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                  <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.1" />
+                  <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
                 </linearGradient>
               </defs>
 
@@ -264,8 +299,8 @@ export function SpotHistoryChart({
                 <path
                   d={maPath}
                   fill="none"
-                  stroke="#38bdf8"
-                  strokeOpacity="0.72"
+                  stroke="#3b82f6"
+                  strokeOpacity="0.78"
                   strokeWidth="1.5"
                 />
               )}
@@ -279,7 +314,7 @@ export function SpotHistoryChart({
                 const yClose = yForPrice(c.close);
                 const bodyTop = Math.min(yOpen, yClose);
                 const bodyH = Math.max(2.2, Math.abs(yClose - yOpen));
-                const candleColor = c.isUp ? "#16c784" : "#ea3943";
+                const candleColor = c.isUp ? "#10b981" : "#ef4444";
 
                 const barH = Math.max(3, c.volumeNorm * volPlotH);
                 const barY = volTop + volPlotH - barH;
@@ -326,7 +361,7 @@ export function SpotHistoryChart({
                     y1={padTop}
                     x2={xForIdx(inspectedCandle.idx)}
                     y2={volTop + volPlotH}
-                    stroke="#38bdf8"
+                    stroke="#64748b"
                     strokeOpacity="0.45"
                     strokeDasharray="3 3"
                   />
@@ -335,7 +370,7 @@ export function SpotHistoryChart({
                     y1={yForPrice(inspectedCandle.close)}
                     x2={width - padRight}
                     y2={yForPrice(inspectedCandle.close)}
-                    stroke={inspectedCandle.isUp ? "#16c784" : "#ea3943"}
+                    stroke={inspectedCandle.isUp ? "#10b981" : "#ef4444"}
                     strokeOpacity="0.45"
                     strokeDasharray="3 3"
                   />
@@ -345,7 +380,7 @@ export function SpotHistoryChart({
                     width={76}
                     height={20}
                     rx="3"
-                    fill={inspectedCandle.isUp ? "#16c784" : "#ea3943"}
+                    fill={inspectedCandle.isUp ? "#10b981" : "#ef4444"}
                   />
                   <text
                     x={width - padRight + 42}
@@ -353,7 +388,7 @@ export function SpotHistoryChart({
                     textAnchor="middle"
                     fontSize="10"
                     fontWeight="700"
-                    fill="#04150e"
+                    fill="#ffffff"
                   >
                     {formatMoney(
                       inspectedCandle.close,
@@ -387,32 +422,6 @@ export function SpotHistoryChart({
                 </text>
               ))}
             </svg>
-
-            {inspectedCandle && (
-              <div className="chart-floating-readout" aria-live="polite">
-                <div className="chart-readout-head">
-                  <strong>{primary.instance_type}</strong>
-                  <span>
-                    {inspectedCandle.hoursAgo === 0 ? "Latest" : `-${inspectedCandle.hoursAgo}h`}
-                  </span>
-                </div>
-                <div className="chart-readout-row">
-                  <span>O / H / L / C</span>
-                  <strong className="sku-mono">
-                    {formatMoney(inspectedCandle.open, currency, usdToInr, 2)} ·{" "}
-                    {formatMoney(inspectedCandle.close, currency, usdToInr, 2)}
-                  </strong>
-                </div>
-                <div className="chart-readout-row">
-                  <span className="dot-mint" aria-hidden="true" />
-                  <span>EMA-5 / σ:</span>
-                  <strong>
-                    {formatMoney(inspectedCandle.ma, currency, usdToInr, 2)} ·{" "}
-                    {primary.spot_volatility.toFixed(4)}
-                  </strong>
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="legend-row" role="group" aria-label="Inspect candidate SKU candles">

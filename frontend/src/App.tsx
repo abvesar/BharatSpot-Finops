@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
+  fetchLiveVolatility,
   fetchScraperStatus,
   optimizeWorkload,
   runScraperNow,
@@ -9,13 +10,12 @@ import { AlertsDrawer } from "./components/AlertsDrawer";
 import { ClipboardToast } from "./components/ClipboardToast";
 import { ClusterOverviewRow } from "./components/ClusterOverviewRow";
 import { DashboardSkeleton } from "./components/DashboardSkeleton";
-import { LivePriceTickerBanner } from "./components/LivePriceTickerBanner";
 import { LiveVolatilityPanel } from "./components/LiveVolatilityPanel";
 import { MethodologyModal } from "./components/MethodologyModal";
-import { NavSidebar } from "./components/NavSidebar";
 import { RankingTable, rowKeyOf } from "./components/RankingTable";
 import { SpotHistoryChart } from "./components/SpotHistoryChart";
 import { StrategyBar } from "./components/StrategyBar";
+import { WelcomeOverview } from "./components/WelcomeOverview";
 import type {
   CurrencyCode,
   LiveVolatilitySnapshot,
@@ -29,7 +29,7 @@ import type {
   ThemeMode,
 } from "./types";
 import { exportRankingCsv } from "./utils/csvExport";
-import { formatISTTime, formatMoney } from "./utils/formatCurrency";
+import { formatCompactMoney, formatISTTime, formatMoney } from "./utils/formatCurrency";
 
 const THEME_STORAGE_KEY = "bharatspot-theme";
 const WATCHLIST_STORAGE_KEY = "bharatspot-watchlist";
@@ -63,16 +63,23 @@ function readInitialWatchlist(): Set<string> {
 
 const SECTION_TITLES: Record<NavSection, string> = {
   overview: "Spot Cost Optimizer",
-  details: "Cluster Details",
+  optimize: "Workload & Cluster Optimizer",
   volatility: "Live Volatility Telemetry",
   ranking: "Available Cluster Mixes",
   watchlist: "Saved Watchlist",
 };
 
+const NAV_TABS: Array<{ id: NavSection; label: string }> = [
+  { id: "overview", label: "Overview" },
+  { id: "optimize", label: "Optimize" },
+  { id: "volatility", label: "Live Markets" },
+  { id: "ranking", label: "Ranking" },
+  { id: "watchlist", label: "Watchlist" },
+];
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [activeNav, setActiveNav] = useState<NavSection>("overview");
-  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [alertsOpen, setAlertsOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -303,6 +310,20 @@ export function App() {
   }, [pollScraperStatus, runOptimization]);
 
   useEffect(() => {
+    let active = true;
+    const provParam =
+      selectedProviders.length > 0 ? selectedProviders.join(",") : "aws,azure,gcp";
+    void fetchLiveVolatility(provParam, regionScope, false).then((snap) => {
+      if (active && snap) {
+        setLiveSnapshot(snap);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedProviders, regionScope, scraperStatus?.run_count]);
+
+  useEffect(() => {
     const pollTimer = window.setInterval(() => {
       void pollScraperStatus(true);
     }, 3000);
@@ -474,12 +495,6 @@ export function App() {
   const alertBadgeCount =
     (liveSnapshot?.summary.elevated_risk_count ?? 0) + (top ? 1 : 0);
 
-  const showStrategy = activeNav === "overview" || activeNav === "ranking";
-  const showDetails = activeNav === "overview" || activeNav === "details";
-  const showVolatility = activeNav === "overview" || activeNav === "volatility";
-  const showTable =
-    activeNav === "overview" || activeNav === "ranking" || activeNav === "watchlist";
-
   const strategyPanel = (
     <StrategyBar
       selectedProviders={selectedProviders}
@@ -541,109 +556,82 @@ export function App() {
         {liveStatus}
       </div>
 
-      <div className="workspace-frame">
-        <NavSidebar
-          activeNav={activeNav}
-          onSelectNav={setActiveNav}
-          vcpus={vcpus}
-          ramGb={ramGb}
-          regionScope={regionScope}
-          watchlistCount={watchlistKeys.size}
-          theme={theme}
-          onChangeTheme={setTheme}
-          onOpenMethodology={() => setMethodologyOpen(true)}
-          onExportCsv={handleExportFromSidebar}
-          onScrapeNow={() => void handleScrapeNow()}
-          scrapingNow={scrapingNow}
-          onRunOptimize={() => void runOptimization()}
-          loading={loading}
-          onCopySummary={() => {
-            if (top) {
-              void copyToClipboard(formatConfigSummary(top));
-            } else {
-              void copyToClipboard(`${vcpus} vCPU / ${ramGb} GB (${regionScope})`);
-            }
-          }}
-          onResetDefaults={handleResetDefaults}
-          mobileOpen={mobileNavOpen}
-          onCloseMobile={() => setMobileNavOpen(false)}
-        />
-
-        <div className="workspace-main">
-          <LivePriceTickerBanner
-            providers={selectedProviders}
-            regionScope={regionScope}
-            currency={currency}
-            usdToInr={usdToInr}
-            refreshToken={`${scraperStatus?.run_count ?? 0}-${data?.storage_stats?.timestamp ?? ""}`}
-          />
-
-          <header className="topbar">
-            <div className="topbar-left">
+      <div className="app-shell">
+        <header className="exchange-topbar">
+          <div className="exchange-topbar-inner">
+            <div className="exchange-brand-group">
               <button
                 type="button"
-                className="mobile-menu-btn"
-                aria-label="Open navigation menu"
-                onClick={() => setMobileNavOpen(true)}
+                className="exchange-brand-btn"
+                onClick={() => setActiveNav("overview")}
               >
-                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <path d="M3 5h14M3 10h14M3 15h14" />
-                </svg>
+                <span className="exchange-logo" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <rect x="3" y="3" width="18" height="18" rx="4" />
+                    <path d="M7 15l3.5-4 3 2.5L17 9" stroke="#16c784" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+                <span className="exchange-wordmark">
+                  Bharat<strong>Spot</strong>
+                </span>
               </button>
-              <div>
-                <h1 id="main-content" tabIndex={-1} className="topbar-title">
-                  {SECTION_TITLES[activeNav]}
-                </h1>
-                <div className="topbar-sub-row">
-                  {scraperStatus && (
-                    <span className={`auto-scrape-pill ${scraperStatus.enabled ? "active" : ""}`}>
-                      <span className="auto-scrape-dot" aria-hidden="true" />
-                      <span>
-                        {scraperStatus.enabled
-                          ? `Live Auto-Scrape (${scraperStatus.interval_sec}s) · #${scraperStatus.run_count}${
-                              countdownSec !== null ? ` · ${countdownSec}s` : ""
-                            }`
-                          : `Auto-Scrape Paused · #${scraperStatus.run_count}`}
+
+              {top && (
+                <div className="exchange-header-stats">
+                  <div className="header-stat-item">
+                    <span className="header-stat-label">Top Pair ({top.Provider})</span>
+                    <span className="header-stat-val">
+                      <strong className="sku-mono">{top.Instance_Type}</strong>
+                      <span className="val-green">
+                        {formatMoney(top["Optimized_Hourly($)"], currency, usdToInr, 2)}/hr
                       </span>
                     </span>
-                  )}
-                  {data && (
-                    <span className="topbar-sync-meta">
-                      Synced {formatISTTime(data.storage_stats.timestamp) || "IST"}
+                  </div>
+
+                  <div className="header-stat-item">
+                    <span className="header-stat-label">30-Day Spend</span>
+                    <span className="header-stat-val">
+                      <strong>{formatCompactMoney(top["Optimized_Hourly($)"] * 720, currency, usdToInr)}</strong>
+                      <span className="val-green">
+                        -{top["Cost_Reduction(%)"].toFixed(1)}% ↑
+                      </span>
                     </span>
-                  )}
+                  </div>
+
+                  <div className="header-stat-item">
+                    <span className="header-stat-label">SLA Breach</span>
+                    <span className="header-stat-val">
+                      <strong>{top["SLA_Breach_Prob(%)"].toFixed(2)}%</strong>
+                      <span className="field-hint">
+                        {top.Spot_Nodes}S + {top.OD_Nodes}OD
+                      </span>
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            <div className="topbar-right">
-              <div className="topbar-search-wrap">
-                <svg
-                  className="topbar-search-icon"
-                  viewBox="0 0 18 18"
-                  width="15"
-                  height="15"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  aria-hidden="true"
-                >
-                  <circle cx="8" cy="8" r="5.5" />
-                  <path d="M12.2 12.2L16 16" strokeLinecap="round" />
-                </svg>
-                <label htmlFor="global-sku-search" className="visually-hidden">
-                  Search instance SKU, cloud provider, or region
-                </label>
-                <input
-                  id="global-sku-search"
-                  type="search"
-                  className="topbar-search-input"
-                  placeholder="Search SKU, provider, or region..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
+            <nav className="top-nav-tabs" aria-label="Primary sections">
+              {NAV_TABS.map((tab) => {
+                const isActive = activeNav === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`top-nav-tab ${isActive ? "is-active" : ""}`}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setActiveNav(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.id === "watchlist" && watchlistKeys.size > 0 && (
+                      <span className="rail-count-badge">{watchlistKeys.size}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
+            <div className="exchange-controls">
               <div className="segmented-group" role="group" aria-label="Display currency">
                 {(["INR", "USD"] as const).map((code) => (
                   <button
@@ -658,16 +646,19 @@ export function App() {
                 ))}
               </div>
 
-              {scraperStatus && (
-                <button
-                  type="button"
-                  className="secondary-btn compact-btn"
-                  aria-pressed={scraperStatus.enabled}
-                  onClick={() => void handleToggleAutoScrape()}
-                >
-                  {scraperStatus.enabled ? "Pause Sync" : "Resume Sync"}
-                </button>
-              )}
+              <div className="rail-theme-pills" role="group" aria-label="Color theme">
+                {(["dark", "light", "system"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`rail-theme-btn ${theme === mode ? "is-active" : ""}`}
+                    aria-pressed={theme === mode}
+                    onClick={() => setTheme(mode)}
+                  >
+                    {mode === "dark" ? "Dark" : mode === "light" ? "Light" : "Auto"}
+                  </button>
+                ))}
+              </div>
 
               <button
                 type="button"
@@ -684,102 +675,213 @@ export function App() {
                   <span className="bell-badge">{Math.min(99, alertBadgeCount)}</span>
                 )}
               </button>
+
+              <button
+                type="button"
+                className="welcome-btn-green header-run-btn"
+                disabled={loading}
+                onClick={() => void runOptimization()}
+              >
+                {loading ? "Running..." : "Optimize"}
+              </button>
             </div>
-          </header>
+          </div>
+        </header>
 
-          <main className="main-stack">
-            {!data && loading && <DashboardSkeleton />}
-
-            {error && (
-              <div role="alert" className="error-banner">
-                <span aria-hidden="true">!</span>
-                <span>{error}</span>
+        <main className="main-stack">
+          {activeNav === "overview" ? (
+            <h1 id="main-content" tabIndex={-1} className="visually-hidden">
+              {SECTION_TITLES.overview}
+            </h1>
+          ) : (
+            <div className="sub-utility-bar">
+              <div className="sub-utility-left">
+                <h1 id="main-content" tabIndex={-1} className="topbar-title">
+                  {SECTION_TITLES[activeNav]}
+                </h1>
+                {scraperStatus && (
+                  <span className={`auto-scrape-pill ${scraperStatus.enabled ? "active" : ""}`}>
+                    <span className="auto-scrape-dot" aria-hidden="true" />
+                    <span>
+                      {scraperStatus.enabled
+                        ? `Live Sync (${scraperStatus.interval_sec}s) · #${scraperStatus.run_count}${
+                            countdownSec !== null ? ` · ${countdownSec}s` : ""
+                          }`
+                        : `Sync Paused · #${scraperStatus.run_count}`}
+                    </span>
+                  </span>
+                )}
+                {data && (
+                  <span className="topbar-sync-meta">
+                    Synced {formatISTTime(data.storage_stats.timestamp) || "IST"}
+                  </span>
+                )}
               </div>
-            )}
 
-            {data && !top && (
-              <div role="alert" className="error-banner">
-                <span aria-hidden="true">!</span>
-                <span>
-                  No instance configuration satisfied the {maxSlaBreach}% SLA breach constraint. Try
-                  increasing Max SLA Breach Probability or Downtime Cap.
-                </span>
+              <div className="sub-utility-right">
+                {(activeNav === "ranking" || activeNav === "watchlist" || activeNav === "volatility") && (
+                  <div className="topbar-search-wrap">
+                    <svg
+                      className="topbar-search-icon"
+                      viewBox="0 0 18 18"
+                      width="15"
+                      height="15"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      aria-hidden="true"
+                    >
+                      <circle cx="8" cy="8" r="5.5" />
+                      <path d="M12.2 12.2L16 16" strokeLinecap="round" />
+                    </svg>
+                    <label htmlFor="global-sku-search" className="visually-hidden">
+                      Search instance SKU, cloud provider, or region
+                    </label>
+                    <input
+                      id="global-sku-search"
+                      type="search"
+                      className="topbar-search-input"
+                      placeholder="Search SKU, provider, or region..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {scraperStatus && (
+                  <button
+                    type="button"
+                    className="secondary-btn compact-btn"
+                    aria-pressed={scraperStatus.enabled}
+                    onClick={() => void handleToggleAutoScrape()}
+                  >
+                    {scraperStatus.enabled ? "Pause Sync" : "Resume Sync"}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  disabled={scrapingNow}
+                  onClick={() => void handleScrapeNow()}
+                >
+                  {scrapingNow ? "Refreshing..." : "Scrape Now"}
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  onClick={handleExportFromSidebar}
+                >
+                  Export CSV
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  onClick={() => setMethodologyOpen(true)}
+                >
+                  Methodology
+                </button>
               </div>
-            )}
+            </div>
+          )}
 
-            {activeNav === "overview" ? (
-              <>
-                {overviewRow}
-                <div className="terminal-desk-split">
-                  {strategyPanel}
-                  {historyChart}
-                </div>
-              </>
-            ) : (
-              <>
-                {showStrategy && strategyPanel}
-                {showDetails && (
-                  <>
-                    {overviewRow}
-                    {historyChart}
-                  </>
-                )}
-              </>
-            )}
+          {!data && loading && <DashboardSkeleton />}
 
-            {top && data && (
-              <>
-                {showVolatility && (
-                  <LiveVolatilityPanel
-                    providers={selectedProviders}
-                    regionScope={regionScope}
-                    currency={currency}
-                    usdToInr={usdToInr}
-                    searchQuery={searchQuery}
-                    onSyncOptimizer={() =>
-                      void runOptimization(
-                        selectedProviders,
-                        vcpus,
-                        ramGb,
-                        maxSlaBreach,
-                        downtimeLimit,
-                        regionScope,
-                        usdToInr,
-                        true
-                      )
-                    }
-                    onAnnounce={setLiveStatus}
-                    onSnapshotUpdate={setLiveSnapshot}
-                  />
-                )}
+          {error && (
+            <div role="alert" className="error-banner">
+              <span aria-hidden="true">!</span>
+              <span>{error}</span>
+            </div>
+          )}
 
-                {showTable && (
-                  <RankingTable
-                    rows={data.ranked_configurations}
-                    topInstanceKey={topKey}
-                    currency={currency}
-                    usdToInr={usdToInr}
-                    searchQuery={searchQuery}
-                    watchlistKeys={watchlistKeys}
-                    watchlistOnly={activeNav === "watchlist"}
-                    onToggleWatchlist={handleToggleWatchlist}
-                    onCopyRow={handleCopyRow}
-                    onAnnounce={setLiveStatus}
-                  />
-                )}
-              </>
-            )}
-          </main>
+          {data && !top && (
+            <div role="alert" className="error-banner">
+              <span aria-hidden="true">!</span>
+              <span>
+                No instance configuration satisfied the {maxSlaBreach}% SLA breach constraint. Try
+                increasing Max SLA Breach Probability or Downtime Cap.
+              </span>
+            </div>
+          )}
 
-          <footer className="app-footer">
-            <span>
-              BharatSpot FinOps · Multi-Cloud Spot &amp; SLA Optimizer (AWS, Azure, GCP)
-            </span>
-            <span>
-              FX: 1 USD = ₹{usdToInr.toFixed(2)} · 720h Monthly Horizon · IST Timestamps
-            </span>
-          </footer>
-        </div>
+          {activeNav === "overview" && top && data && (
+            <WelcomeOverview
+              data={data}
+              top={top}
+              liveSnapshot={liveSnapshot}
+              currency={currency}
+              usdToInr={usdToInr}
+              vcpus={vcpus}
+              ramGb={ramGb}
+              maxSlaBreach={maxSlaBreach}
+              regionScope={regionScope}
+              loading={loading}
+              onNavigateTab={(tab) => setActiveNav(tab)}
+              onRunOptimize={() => void runOptimization()}
+              onOpenMethodology={() => setMethodologyOpen(true)}
+            />
+          )}
+
+          {activeNav === "optimize" && (
+            <>
+              <div className="terminal-desk-split">
+                {strategyPanel}
+                {historyChart}
+              </div>
+              {overviewRow}
+            </>
+          )}
+
+          {activeNav === "volatility" && top && data && (
+            <LiveVolatilityPanel
+              providers={selectedProviders}
+              regionScope={regionScope}
+              currency={currency}
+              usdToInr={usdToInr}
+              searchQuery={searchQuery}
+              onSyncOptimizer={() =>
+                void runOptimization(
+                  selectedProviders,
+                  vcpus,
+                  ramGb,
+                  maxSlaBreach,
+                  downtimeLimit,
+                  regionScope,
+                  usdToInr,
+                  true
+                )
+              }
+              onAnnounce={setLiveStatus}
+              onSnapshotUpdate={setLiveSnapshot}
+            />
+          )}
+
+          {(activeNav === "ranking" || activeNav === "watchlist") && top && data && (
+            <RankingTable
+              rows={data.ranked_configurations}
+              topInstanceKey={topKey}
+              currency={currency}
+              usdToInr={usdToInr}
+              searchQuery={searchQuery}
+              watchlistKeys={watchlistKeys}
+              watchlistOnly={activeNav === "watchlist"}
+              onToggleWatchlist={handleToggleWatchlist}
+              onCopyRow={handleCopyRow}
+              onAnnounce={setLiveStatus}
+            />
+          )}
+        </main>
+
+        <footer className="app-footer">
+          <span>
+            BharatSpot FinOps · Multi-Cloud Spot &amp; SLA Optimizer (AWS, Azure, GCP)
+          </span>
+          <span>
+            FX: 1 USD = ₹{usdToInr.toFixed(2)} · 720h Monthly Horizon · IST Timestamps
+          </span>
+        </footer>
       </div>
 
       <AlertsDrawer
