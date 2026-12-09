@@ -1,11 +1,20 @@
 """Factory pattern dispatcher and provider scrapers for multi-cloud spot pricing."""
 
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from .spec_normalizer import ComputeResource, SpecExtractor
+
+AZURE_RETAIL_PRICES_URL = "https://prices.azure.com/api/retail/prices"
 
 
 class CloudScraper(ABC):
@@ -72,30 +81,125 @@ class AWSScraper(CloudScraper):
 
 
 class AzureScraper(CloudScraper):
+    _SKU_CATALOG = (
+        {
+            "sku": "Standard_D8s_v5",
+            "raw_specs": "8 vCPUs, 32 GB RAM, Premium SSD capable",
+            "fallback_od": 0.384,
+            "fallback_spot": 0.119,
+            "vol_std": 0.011,
+        },
+        {
+            "sku": "Standard_F16s_v2",
+            "raw_specs": "16 vCPUs, 32 GB Memory, Compute Optimized",
+            "fallback_od": 0.677,
+            "fallback_spot": 0.198,
+            "vol_std": 0.019,
+        },
+    )
+    _cache_lock = threading.Lock()
+    _price_cache: Dict[str, Tuple[float, Dict[str, Tuple[float, float]]]] = {}
+    _cache_ttl_sec = max(10.0, float(os.getenv("AZURE_PRICING_CACHE_TTL_SEC", "300")))
+    _error_ttl_sec = 60.0
+    _request_timeout_sec = 4.0
+
     @property
     def provider_name(self) -> str:
         return "Azure"
+
+    @classmethod
+    def _fetch_live_region_prices(cls, region: str) -> Dict[str, Tuple[float, float]]:
+        """Query the public Azure Retail Prices API for Linux On-Demand and Spot rates."""
+        if os.getenv("AZURE_LIVE_PRICING", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+            return {}
+
+        now = time.monotonic()
+        with cls._cache_lock:
+            cached = cls._price_cache.get(region)
+            if cached and cached[0] > now:
+                return cached[1]
+
+        sku_clauses = " or ".join(f"armSkuName eq '{item['sku']}'" for item in cls._SKU_CATALOG)
+        odata_filter = (
+            "serviceName eq 'Virtual Machines' "
+            f"and armRegionName eq '{region}' "
+            f"and ({sku_clauses}) "
+            "and priceType eq 'Consumption' "
+            "and isPrimaryMeterRegion eq true"
+        )
+        next_url: Optional[str] = (
+            f"{AZURE_RETAIL_PRICES_URL}?{urllib.parse.urlencode({'$filter': odata_filter})}"
+        )
+
+        collected: Dict[str, Dict[str, float]] = {}
+        try:
+            while next_url:
+                req = urllib.request.Request(next_url, headers={"Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=cls._request_timeout_sec) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+
+                for item in payload.get("Items", []):
+                    product = str(item.get("productName") or "").lower()
+                    meter = str(item.get("meterName") or "").lower()
+                    unit = str(item.get("unitOfMeasure") or "")
+                    sku = str(item.get("armSkuName") or "")
+                    price = float(item.get("retailPrice") or 0.0)
+
+                    if not sku or price <= 0.0 or unit != "1 Hour":
+                        continue
+                    if "windows" in product or "low priority" in meter:
+                        continue
+
+                    bucket = collected.setdefault(sku, {})
+                    if "spot" in meter:
+                        bucket["spot"] = price
+                    else:
+                        bucket["od"] = price
+
+                next_url = payload.get("NextPageLink")
+
+            resolved = {
+                sku: (vals["od"], vals["spot"])
+                for sku, vals in collected.items()
+                if "od" in vals and "spot" in vals
+            }
+            ttl = cls._cache_ttl_sec if resolved else cls._error_ttl_sec
+            with cls._cache_lock:
+                cls._price_cache[region] = (time.monotonic() + ttl, resolved)
+            return resolved
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            with cls._cache_lock:
+                cls._price_cache[region] = (time.monotonic() + cls._error_ttl_sec, {})
+            return {}
 
     def fetch_raw_tables(self, region: str) -> List[Dict[str, Any]]:
         rng = np.random.default_rng(108 if region != "southindia" else 109)
         mult_map = {"eastus": 1.0, "centralindia": 1.07, "southindia": 1.09}
         base_mult = mult_map.get(region, 1.12)
-        return [
-            {
-                "sku": "Standard_D8s_v5",
-                "raw_specs": "8 vCPUs, 32 GB RAM, Premium SSD capable",
-                "raw_on_demand": f"${0.384 * base_mult:.4f}/hr",
-                "raw_spot": f"${0.119 * base_mult:.4f}/hr",
-                "spot_history": list(np.round(0.119 * base_mult + rng.normal(0, 0.011, 48), 4)),
-            },
-            {
-                "sku": "Standard_F16s_v2",
-                "raw_specs": "16 vCPUs, 32 GB Memory, Compute Optimized",
-                "raw_on_demand": f"${0.677 * base_mult:.4f}/hr",
-                "raw_spot": f"${0.198 * base_mult:.4f}/hr",
-                "spot_history": list(np.round(0.198 * base_mult + rng.normal(0, 0.019, 48), 4)),
-            },
-        ]
+        live_prices = self._fetch_live_region_prices(region)
+
+        rows: List[Dict[str, Any]] = []
+        for spec in self._SKU_CATALOG:
+            sku = str(spec["sku"])
+            if sku in live_prices:
+                od_price, spot_price = live_prices[sku]
+            else:
+                od_price = float(spec["fallback_od"]) * base_mult
+                spot_price = float(spec["fallback_spot"]) * base_mult
+
+            vol_std = float(spec["vol_std"])
+            rows.append(
+                {
+                    "sku": sku,
+                    "raw_specs": spec["raw_specs"],
+                    "raw_on_demand": f"${od_price:.4f}/hr",
+                    "raw_spot": f"${spot_price:.4f}/hr",
+                    "spot_history": list(
+                        np.round(np.maximum(0.001, spot_price + rng.normal(0, vol_std, 48)), 4)
+                    ),
+                }
+            )
+        return rows
 
 
 class GCPScraper(CloudScraper):

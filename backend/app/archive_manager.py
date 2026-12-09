@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 
 import pandas as pd
 
-from .spec_normalizer import IST_TZ, REGION_LABELS, ComputeResource
+from .scraping.spec_normalizer import IST_TZ, REGION_LABELS, ComputeResource
 
 
 class PricingArchiveManager:

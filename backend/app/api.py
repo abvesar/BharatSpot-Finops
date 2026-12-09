@@ -11,17 +11,15 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .archive_manager import PricingArchiveManager
-from .optimizer import (
-    LIVE_VOLATILITY_FEED,
-    PriceScrapeScheduler,
-    run_optimization_pipeline,
-)
-from .scraper_factory import CloudScraperFactory
-from .spec_normalizer import (
+from .optimizer import run_optimization_pipeline
+from .scraping import (
     DEFAULT_USD_TO_INR,
     GLOBAL_PROVIDER_REGIONS,
     INDIA_PROVIDER_REGIONS,
+    LIVE_VOLATILITY_FEED,
     REGION_LABELS,
+    CloudScraperFactory,
+    PriceScrapeScheduler,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent

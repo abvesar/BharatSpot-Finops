@@ -15,13 +15,17 @@ India-first **Multi-Cloud Spot Instance Pricing & SLA Cost Optimizer** built wit
 ```text
 ├── backend/
 │   ├── app/
-│   │   ├── api.py             # API router, request schemas & /api/* endpoints
-│   │   ├── archive_manager.py # Atomic JSON & Snappy-Parquet snapshot archiver
-│   │   ├── main.py            # FastAPI app, lifecycle scheduler, CORS & static SPA hosting
-│   │   ├── monte_carlo.py     # 10,000-run NumPy Monte Carlo simulator & Pandas pivot ranker
-│   │   ├── optimizer.py       # LiveVolatilityFeed, PriceScrapeScheduler & optimization pipeline
-│   │   ├── scraper_factory.py # Multi-cloud scraper interface & CloudScraperFactory
-│   │   └── spec_normalizer.py # ComputeResource model, region metadata & SpecExtractor regex parser
+│   │   ├── scraping/
+│   │   │   ├── __init__.py
+│   │   │   ├── live_feed.py       # LiveVolatilityFeed stochastic spot simulator
+│   │   │   ├── scheduler.py       # PriceScrapeScheduler automated scrape loop
+│   │   │   ├── scraper_factory.py # Multi-cloud scraper interface & CloudScraperFactory
+│   │   │   └── spec_normalizer.py # ComputeResource model, region metadata & SpecExtractor regex parser
+│   │   ├── api.py                 # API router, request schemas & /api/* endpoints
+│   │   ├── archive_manager.py     # Atomic JSON & Snappy-Parquet snapshot archiver
+│   │   ├── main.py                # FastAPI app, lifecycle scheduler, CORS & static SPA hosting
+│   │   ├── monte_carlo.py         # 10,000-run NumPy Monte Carlo simulator & Pandas pivot ranker
+│   │   └── optimizer.py           # Pipeline orchestration & compatibility re-exports
 │   ├── cli.py                 # Standalone CLI entrypoint
 │   └── requirements.txt
 ├── frontend/

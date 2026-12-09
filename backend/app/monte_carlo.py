@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 
-from .spec_normalizer import REGION_LABELS, ComputeResource
+from .scraping.spec_normalizer import REGION_LABELS, ComputeResource
 
 
 class MonteCarloOptimizer:
